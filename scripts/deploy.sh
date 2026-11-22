@@ -78,12 +78,22 @@ else
   success "All tests and static checks passed."
 fi
 
-# 3. Cross-compile linux/arm64 binary locally for the host systemd bridge
-log "Cross-compiling heal-agent binary (linux/arm64) for host systemd bridge..."
+# 3. Cross-compile binary for host systemd bridge (auto-detect architecture)
+TARGET_ARCH="${TARGET_ARCH:-}"
+if [ -z "$TARGET_ARCH" ]; then
+  REMOTE_UNAME=$($SSH_APP "uname -m" 2>/dev/null || echo "aarch64")
+  case "$REMOTE_UNAME" in
+    x86_64|amd64) TARGET_ARCH="amd64" ;;
+    aarch64|arm64) TARGET_ARCH="arm64" ;;
+    *) TARGET_ARCH="arm64" ;;
+  esac
+fi
+
+log "Cross-compiling heal-agent binary (linux/${TARGET_ARCH}) for host systemd bridge..."
 BUILD_TMP="$(mktemp -d)"
 trap 'rm -rf "$BUILD_TMP"' EXIT
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "${BUILD_TMP}/heal-agent" ./cmd/heal-agent
-success "Compiled linux/arm64 binary."
+CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_ARCH}" go build -trimpath -ldflags="-s -w" -o "${BUILD_TMP}/heal-agent" ./cmd/heal-agent
+success "Compiled linux/${TARGET_ARCH} binary."
 
 # 4. Sync project files and binary to App VPS
 log "Syncing project files to ${VPS_USER}@${VPS_HOST}:~/${REMOTE_DIR}..."
