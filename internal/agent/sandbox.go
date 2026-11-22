@@ -50,16 +50,17 @@ func (r agentRunner) buildBwrapOptions(repo, scratchDir string, args []string) (
 	if scratchDir != "" {
 		options = append(options, "--bind", scratchDir, scratchDir)
 	}
-	for _, sysPath := range []string{
-		"/bin", "/sbin", "/lib", "/lib64", "/snap",
-		"/etc/ssl", "/etc/ca-certificates", "/etc/pki",
-		"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf",
-		"/etc/passwd", "/etc/group", "/etc/localtime",
-	} {
+	for _, sysPath := range sandboxSystemPaths {
 		options = append(options, "--ro-bind-try", sysPath, sysPath)
 	}
+	for _, pattern := range sandboxSystemPathGlobs {
+		matches, _ := filepath.Glob(pattern) // Glob only fails on malformed patterns; these are static constants.
+		for _, match := range matches {
+			options = append(options, "--ro-bind-try", match, match)
+		}
+	}
 
-	pathEntries := []string{"/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"}
+	pathEntries := append([]string(nil), sandboxBinPaths...)
 	options, pathEntries = mountHostToolchains(options, pathEntries, hostHome, program)
 	options = mountDedicatedCaches(options, hostHome)
 	options = r.mountAgentAuth(options, hostHome)
@@ -72,37 +73,21 @@ func mountHostToolchains(options, pathEntries []string, hostHome, program string
 	if !strings.HasPrefix(program, "/usr/") && !strings.HasPrefix(program, "/snap/") {
 		options = append(options, "--ro-bind", program, program)
 	}
-	if hostHome != "" {
-		nvmDir := filepath.Join(hostHome, ".nvm")
-		if info, err := os.Stat(nvmDir); err == nil && info.IsDir() {
-			options = append(options, "--ro-bind-try", nvmDir, nvmDir)
-		}
-		cargoBin := filepath.Join(hostHome, ".cargo", "bin")
-		if info, err := os.Stat(cargoBin); err == nil && info.IsDir() {
-			options = append(options, "--ro-bind-try", cargoBin, cargoBin)
-			pathEntries = append([]string{cargoBin}, pathEntries...)
-		}
-		rustupDir := filepath.Join(hostHome, ".rustup")
-		if info, err := os.Stat(rustupDir); err == nil && info.IsDir() {
-			options = append(options, "--ro-bind-try", rustupDir, rustupDir, "--setenv", "RUSTUP_HOME", rustupDir)
-		}
+	if hostHome == "" {
+		return options, pathEntries
 	}
-	for _, tool := range []string{"node", "npm", "pnpm", "yarn", "go", "uv", "uvx"} {
-		toolPath, err := exec.LookPath(tool)
-		if err != nil {
-			continue
-		}
-		resolved, err := filepath.EvalSymlinks(toolPath)
-		if err != nil {
-			continue
-		}
-		dir := filepath.Dir(resolved)
-		if !strings.HasPrefix(resolved, "/usr/") && !strings.HasPrefix(resolved, "/bin/") && !strings.HasPrefix(resolved, "/snap/") {
-			options = append(options, "--ro-bind-try", resolved, resolved)
-		}
-		if !containsString(pathEntries, dir) {
-			pathEntries = append([]string{dir}, pathEntries...)
-		}
+	nvmDir := filepath.Join(hostHome, ".nvm")
+	if info, err := os.Stat(nvmDir); err == nil && info.IsDir() {
+		options = append(options, "--ro-bind-try", nvmDir, nvmDir)
+	}
+	cargoBin := filepath.Join(hostHome, ".cargo", "bin")
+	if info, err := os.Stat(cargoBin); err == nil && info.IsDir() {
+		options = append(options, "--ro-bind-try", cargoBin, cargoBin)
+		pathEntries = append([]string{cargoBin}, pathEntries...)
+	}
+	rustupDir := filepath.Join(hostHome, ".rustup")
+	if info, err := os.Stat(rustupDir); err == nil && info.IsDir() {
+		options = append(options, "--ro-bind-try", rustupDir, rustupDir, "--setenv", "RUSTUP_HOME", rustupDir)
 	}
 	return options, pathEntries
 }
@@ -112,28 +97,21 @@ func mountDedicatedCaches(options []string, hostHome string) []string {
 		return options
 	}
 	cacheRoot := filepath.Join(hostHome, ".cache", "heal-agent")
-	caches := []struct {
-		subdir  string
-		dest    string
-		envName string
-	}{
-		{"go-build", sandboxHome + "/.cache/go-build", "GOCACHE"},
-		{"go-mod", sandboxHome + "/go/pkg/mod", "GOMODCACHE"},
-		{"npm", sandboxHome + "/.cache/npm", "NPM_CONFIG_CACHE"},
-		{"uv", sandboxHome + "/.cache/uv", "UV_CACHE_DIR"},
-	}
-	for _, c := range caches {
+	for _, c := range sandboxCaches {
 		hostDir := filepath.Join(cacheRoot, c.subdir)
 		if err := os.MkdirAll(hostDir, 0700); err != nil {
 			continue
 		}
-		options = append(options, "--bind", hostDir, c.dest, "--setenv", c.envName, c.dest)
+		options = append(options, "--bind", hostDir, c.dest)
+		if c.envName != "" {
+			options = append(options, "--setenv", c.envName, c.dest)
+		}
 	}
 	return options
 }
 
 func (r agentRunner) mountAgentAuth(options []string, hostHome string) []string {
-	for _, envKey := range []string{"OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
+	for _, envKey := range sandboxAuthEnvKeys {
 		if val, ok := os.LookupEnv(envKey); ok && val != "" {
 			options = append(options, "--setenv", envKey, val)
 		}
@@ -160,13 +138,4 @@ func (r agentRunner) mountAgentAuth(options []string, hostHome string) []string 
 		options = append(options, "--bind", agyAuth, sandboxHome+"/.gemini/antigravity-cli")
 	}
 	return options
-}
-
-func containsString(list []string, target string) bool {
-	for _, item := range list {
-		if item == target {
-			return true
-		}
-	}
-	return false
 }
