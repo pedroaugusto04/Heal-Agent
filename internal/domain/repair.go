@@ -19,14 +19,27 @@ var (
 	reFullCommitSHA    = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
+type JobKind string
+
+const (
+	JobKindIssue    JobKind = "issue"
+	JobKindCIBranch JobKind = "ci_branch"
+	JobKindCIMain   JobKind = JobKindCIBranch
+	JobKindCIPR     JobKind = "ci_pr"
+)
+
 type IssueJob struct {
 	ID              int64
+	Kind            JobKind
 	Repo            string
 	IssueNumber     int
 	IssueURL        string
 	Title           string
 	Body            string
 	Revision        string
+	HeadBranch      string
+	WorkflowRunID   int64
+	DedupKey        string
 	CreatedAt       time.Time
 	Started         bool
 	Outcome         RepairOutcome

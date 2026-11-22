@@ -207,3 +207,64 @@ func TestDeliveryStateSurvivesReopen(t *testing.T) {
 		t.Fatalf("delivery state after reopen = %+v", job)
 	}
 }
+
+func TestEnqueueCIWorkflowJobs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "ci_jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	now := time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
+	mainJob := domain.IssueJob{
+		Kind:          domain.JobKindCIMain,
+		Repo:          "owner/service",
+		IssueNumber:   0,
+		IssueURL:      "https://github.com/owner/service/actions/runs/100",
+		Title:         "CI failure on main: Tests",
+		Revision:      "1111111111111111111111111111111111111111",
+		HeadBranch:    "main",
+		WorkflowRunID: 100,
+	}
+
+	enqueued, err := store.EnqueueJob(ctx, mainJob, now)
+	if err != nil || !enqueued {
+		t.Fatalf("EnqueueJob(mainJob) = %v, %v, want true, nil", enqueued, err)
+	}
+
+	prJob := domain.IssueJob{
+		Kind:          domain.JobKindCIPR,
+		Repo:          "owner/service",
+		IssueNumber:   42,
+		IssueURL:      "https://github.com/owner/service/actions/runs/101",
+		Title:         "CI failure in PR #42: Tests",
+		Revision:      "2222222222222222222222222222222222222222",
+		HeadBranch:    "feature-x",
+		WorkflowRunID: 101,
+	}
+
+	enqueued, err = store.EnqueueJob(ctx, prJob, now.Add(time.Second))
+	if err != nil || !enqueued {
+		t.Fatalf("EnqueueJob(prJob) = %v, %v, want true, nil", enqueued, err)
+	}
+
+	// Duplicate PR job with same commit should be ignored.
+	enqueued, err = store.EnqueueJob(ctx, prJob, now.Add(2*time.Second))
+	if err != nil || enqueued {
+		t.Fatalf("EnqueueJob(prJob duplicate) = %v, %v, want false, nil", enqueued, err)
+	}
+
+	first, err := store.NextJob(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Kind != domain.JobKindCIMain || first.HeadBranch != "main" || first.WorkflowRunID != 100 {
+		t.Fatalf("NextJob() = %+v, want mainJob", first)
+	}
+}

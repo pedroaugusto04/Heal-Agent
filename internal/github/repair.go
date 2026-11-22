@@ -34,6 +34,24 @@ func RepairBranchName(issueNumber int) string {
 	return fmt.Sprintf("heal-agent/issue-%d", issueNumber)
 }
 
+func JobRepairBranch(job domain.IssueJob) string {
+	if job.Kind == domain.JobKindCIBranch || job.IssueNumber == 0 {
+		sha := job.Revision
+		if len(sha) > 7 {
+			sha = sha[:7]
+		}
+		if sha == "" {
+			sha = "fix"
+		}
+		branch := strings.ReplaceAll(job.HeadBranch, "/", "-")
+		if branch == "" {
+			branch = "branch"
+		}
+		return fmt.Sprintf("heal-agent/%s-%s", branch, sha)
+	}
+	return RepairBranchName(job.IssueNumber)
+}
+
 func (c *Client) DraftRepair(ctx context.Context, job domain.IssueJob, baseBranch, baseSHA string, result domain.RepairResult) (string, error) {
 	if !ValidRepo(job.Repo) {
 		return "", errors.New("GitHub repository must be in owner/name format")
@@ -66,11 +84,14 @@ func (c *Client) DraftRepair(ctx context.Context, job domain.IssueJob, baseBranc
 		tree = append(tree, entry)
 	}
 	title := fmt.Sprintf("fix: %s (#%d)", shortText(job.Title, 72), job.IssueNumber)
+	if job.IssueNumber == 0 {
+		title = fmt.Sprintf("fix: %s", shortText(job.Title, 72))
+	}
 	commitSHA, err := c.writeRepairCommit(ctx, base, parent.Tree.SHA, baseSHA, title, tree)
 	if err != nil {
 		return "", err
 	}
-	head := RepairBranchName(job.IssueNumber)
+	head := JobRepairBranch(job)
 	if err := c.CreateBranch(ctx, job.Repo, head, commitSHA); err != nil {
 		return "", err
 	}
@@ -91,6 +112,47 @@ func (c *Client) DraftRepair(ctx context.Context, job domain.IssueJob, baseBranc
 		return "", errors.New("GitHub PR response is missing html_url")
 	}
 	return prRes.HTMLURL, nil
+}
+
+func (c *Client) CommitToBranch(ctx context.Context, repo, branch, parentSHA, message string, changes []domain.RepairChange) (string, error) {
+	if !ValidRepo(repo) {
+		return "", errors.New("GitHub repository must be in owner/name format")
+	}
+	base := "/repos/" + repo + "/git"
+	var parent struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, base+"/commits/"+url.PathEscape(parentSHA), nil, http.StatusOK, &parent); err != nil {
+		return "", err
+	}
+	if parent.Tree.SHA == "" {
+		return "", errors.New("GitHub commit is missing the base tree")
+	}
+	tree := make([]repairTreeEntry, 0, len(changes))
+	for _, change := range changes {
+		content := change.Content
+		entry := repairTreeEntry{
+			Path:    change.Path,
+			Mode:    change.Mode,
+			Type:    "blob",
+			Content: &content,
+		}
+		if change.Delete {
+			entry.Content = nil
+			entry.SHA = json.RawMessage("null")
+		}
+		tree = append(tree, entry)
+	}
+	commitSHA, err := c.writeRepairCommit(ctx, base, parent.Tree.SHA, parentSHA, message, tree)
+	if err != nil {
+		return "", err
+	}
+	if err := c.UpdateBranchRef(ctx, repo, branch, commitSHA, false); err != nil {
+		return "", err
+	}
+	return commitSHA, nil
 }
 
 func (c *Client) writeRepairCommit(ctx context.Context, base, baseTree, parentSHA, title string, tree []repairTreeEntry) (string, error) {
@@ -124,7 +186,11 @@ func (c *Client) writeRepairCommit(ctx context.Context, base, baseTree, parentSH
 
 func formatPullRequestBody(job domain.IssueJob, baseSHA string, result domain.RepairResult) string {
 	var body strings.Builder
-	fmt.Fprintf(&body, "Fixes #%d\n\n### Issue summary\n\n%s\n", job.IssueNumber, safePreBlock(job.Title))
+	if job.Kind == domain.JobKindCIMain || job.IssueNumber == 0 {
+		fmt.Fprintf(&body, "### CI failure summary\n\n%s\n", safePreBlock(job.Title))
+	} else {
+		fmt.Fprintf(&body, "Fixes #%d\n\n### Issue summary\n\n%s\n", job.IssueNumber, safePreBlock(job.Title))
+	}
 	body.WriteString("\n### Proposed correction\n\n" + safePreBlock(result.Explanation) + "\n")
 	impact := result.Impact
 	if impact == "" {

@@ -23,20 +23,26 @@ type JobQueue interface {
 }
 
 type WebhookConfig struct {
-	Secret         string
-	TriggerLabel   string
-	AllowedRepos   []string
-	AllowedAuthors []string
-	Now            func() time.Time
+	Secret           string
+	TriggerLabel     string
+	AllowedRepos     []string
+	AllowedAuthors   []string
+	AllowedWorkflows []string
+	IgnoredWorkflows []string
+	BotLogins        []string
+	Now              func() time.Time
 }
 
 type WebhookHandler struct {
-	queue          JobQueue
-	secret         []byte
-	triggerLabel   string
-	allowedRepos   []string
-	allowedAuthors map[string]struct{}
-	now            func() time.Time
+	queue            JobQueue
+	secret           []byte
+	triggerLabel     string
+	allowedRepos     []string
+	allowedAuthors   map[string]struct{}
+	allowedWorkflows []string
+	ignoredWorkflows []string
+	botLogins        map[string]struct{}
+	now              func() time.Time
 }
 
 func NewWebhookHandler(queue JobQueue, cfg WebhookConfig) (*WebhookHandler, error) {
@@ -68,17 +74,41 @@ func NewWebhookHandler(queue JobQueue, cfg WebhookConfig) (*WebhookHandler, erro
 			authors[trimmed] = struct{}{}
 		}
 	}
+	var allowedWfs []string
+	for _, w := range cfg.AllowedWorkflows {
+		trimmed := strings.ToLower(strings.TrimSpace(w))
+		if trimmed != "" {
+			allowedWfs = append(allowedWfs, trimmed)
+		}
+	}
+	var ignoredWfs []string
+	for _, w := range cfg.IgnoredWorkflows {
+		trimmed := strings.ToLower(strings.TrimSpace(w))
+		if trimmed != "" {
+			ignoredWfs = append(ignoredWfs, trimmed)
+		}
+	}
+	bots := make(map[string]struct{}, len(cfg.BotLogins))
+	for _, b := range cfg.BotLogins {
+		trimmed := strings.ToLower(strings.TrimSpace(b))
+		if trimmed != "" {
+			bots[trimmed] = struct{}{}
+		}
+	}
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 	return &WebhookHandler{
-		queue:          queue,
-		secret:         []byte(secret),
-		triggerLabel:   label,
-		allowedRepos:   repos,
-		allowedAuthors: authors,
-		now:            nowFn,
+		queue:            queue,
+		secret:           []byte(secret),
+		triggerLabel:     label,
+		allowedRepos:     repos,
+		allowedAuthors:   authors,
+		allowedWorkflows: allowedWfs,
+		ignoredWorkflows: ignoredWfs,
+		botLogins:        bots,
+		now:              nowFn,
 	}, nil
 }
 
@@ -101,33 +131,52 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event := r.Header.Get("X-GitHub-Event")
-	if event == "ping" {
+	switch event {
+	case "ping":
 		w.WriteHeader(http.StatusOK)
-		return
-	}
-	if event != "issues" {
+	case "issues":
+		job, ok, err := h.parseIssueEvent(body)
+		if err != nil {
+			http.Error(w, "invalid issue payload", http.StatusBadRequest)
+			return
+		}
+		if !ok {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		enqueued, err := h.queue.EnqueueJob(r.Context(), job, h.now())
+		if err != nil {
+			http.Error(w, "failed to enqueue repair job", http.StatusInternalServerError)
+			return
+		}
+		if !enqueued {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	case "workflow_run":
+		job, ok, err := h.parseWorkflowRunEvent(body)
+		if err != nil {
+			http.Error(w, "invalid workflow_run payload", http.StatusBadRequest)
+			return
+		}
+		if !ok {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		enqueued, err := h.queue.EnqueueJob(r.Context(), job, h.now())
+		if err != nil {
+			http.Error(w, "failed to enqueue repair job", http.StatusInternalServerError)
+			return
+		}
+		if !enqueued {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	default:
 		w.WriteHeader(http.StatusOK)
-		return
 	}
-	job, ok, err := h.parseIssueEvent(body)
-	if err != nil {
-		http.Error(w, "invalid issue payload", http.StatusBadRequest)
-		return
-	}
-	if !ok {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	enqueued, err := h.queue.EnqueueJob(r.Context(), job, h.now())
-	if err != nil {
-		http.Error(w, "failed to enqueue repair job", http.StatusInternalServerError)
-		return
-	}
-	if !enqueued {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	w.WriteHeader(http.StatusAccepted)
 }
 
 type issueWebhookPayload struct {

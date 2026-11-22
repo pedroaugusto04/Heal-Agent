@@ -124,6 +124,23 @@ func (c *Client) CreateBranch(ctx context.Context, repo, branch, commitSHA strin
 	return c.doJSON(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/git/refs", repo), payload, http.StatusCreated, nil)
 }
 
+func (c *Client) UpdateBranchRef(ctx context.Context, repo, branch, commitSHA string, force bool) error {
+	if !ValidRepo(repo) {
+		return errors.New("GitHub repository must be in owner/name format")
+	}
+	cleanBranch := strings.TrimPrefix(branch, "refs/heads/")
+	parts := strings.Split(cleanBranch, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	payload := map[string]any{
+		"sha":   commitSHA,
+		"force": force,
+	}
+	endpoint := fmt.Sprintf("/repos/%s/git/refs/heads/%s", repo, strings.Join(parts, "/"))
+	return c.doJSON(ctx, http.MethodPatch, endpoint, payload, http.StatusOK, nil)
+}
+
 func (c *Client) FindPullRequest(ctx context.Context, repo, branch string) (string, error) {
 	if !ValidRepo(repo) {
 		return "", errors.New("GitHub repository must be in owner/name format")

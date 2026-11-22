@@ -10,17 +10,21 @@ import (
 )
 
 type ServerConfig struct {
-	ListenAddr     string
-	DBPath         string
-	SocketPath     string
-	WebhookSecret  string
-	GitHubToken    string
-	GitHubAPIURL   string
-	GitHubGitURL   string
-	TriggerLabel   string
-	AllowedRepos   []string
-	AllowedAuthors []string
-	Notifier       domain.Notifier
+	ListenAddr       string
+	DBPath           string
+	SocketPath       string
+	WebhookSecret    string
+	GitHubToken      string
+	GitHubAPIURL     string
+	GitHubGitURL     string
+	TriggerLabel     string
+	AllowedRepos     []string
+	AllowedAuthors   []string
+	AllowedWorkflows []string
+	IgnoredWorkflows []string
+	PRDelivery       string
+	BotLogins        []string
+	Notifier         domain.Notifier
 }
 
 func loadServerConfig(getenv func(string) string) (ServerConfig, error) {
@@ -59,18 +63,26 @@ func loadServerConfig(getenv func(string) string) (ServerConfig, error) {
 	if err != nil {
 		return ServerConfig{}, err
 	}
+	prDelivery := strings.ToLower(strings.TrimSpace(getenv("HEAL_AGENT_PR_DELIVERY")))
+	if prDelivery == "" {
+		prDelivery = "commit"
+	}
 	return ServerConfig{
-		ListenAddr:     listenAddr,
-		DBPath:         dbPath,
-		SocketPath:     socketPath,
-		WebhookSecret:  secret,
-		GitHubToken:    ghToken,
-		GitHubAPIURL:   strings.TrimSpace(getenv("HEAL_AGENT_GITHUB_API_URL")),
-		GitHubGitURL:   strings.TrimSpace(getenv("HEAL_AGENT_GITHUB_GIT_URL")),
-		TriggerLabel:   triggerLabel,
-		AllowedRepos:   repos,
-		AllowedAuthors: splitCSV(getenv("HEAL_AGENT_ALLOWED_AUTHORS")),
-		Notifier:       notifier,
+		ListenAddr:       listenAddr,
+		DBPath:           dbPath,
+		SocketPath:       socketPath,
+		WebhookSecret:    secret,
+		GitHubToken:      ghToken,
+		GitHubAPIURL:     strings.TrimSpace(getenv("HEAL_AGENT_GITHUB_API_URL")),
+		GitHubGitURL:     strings.TrimSpace(getenv("HEAL_AGENT_GITHUB_GIT_URL")),
+		TriggerLabel:     triggerLabel,
+		AllowedRepos:     repos,
+		AllowedAuthors:   splitCSV(getenv("HEAL_AGENT_ALLOWED_AUTHORS")),
+		AllowedWorkflows: splitCSV(getenv("HEAL_AGENT_WORKFLOWS")),
+		IgnoredWorkflows: splitCSV(getenv("HEAL_AGENT_IGNORE_WORKFLOWS")),
+		PRDelivery:       prDelivery,
+		BotLogins:        splitCSV(getenv("HEAL_AGENT_BOT_LOGINS")),
+		Notifier:         notifier,
 	}, nil
 }
 

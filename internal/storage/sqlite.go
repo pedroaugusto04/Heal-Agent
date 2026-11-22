@@ -15,7 +15,10 @@ import (
 //go:embed migrations/001_init.sql
 var initialSchema string
 
-const schemaVersion = 1
+//go:embed migrations/002_workflow_jobs.sql
+var migrationV2 string
+
+const schemaVersion = 2
 
 type SQLite struct {
 	db *sql.DB
@@ -78,6 +81,16 @@ func initializeSchema(ctx context.Context, tx *sql.Tx) error {
 		}
 		if _, err := tx.ExecContext(ctx, initialSchema); err != nil {
 			return fmt.Errorf("create heal-agent schema: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, migrationV2); err != nil {
+			return fmt.Errorf("apply migration v2: %w", err)
+		}
+		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion))
+		return err
+	}
+	if version == 1 {
+		if _, err := tx.ExecContext(ctx, migrationV2); err != nil {
+			return fmt.Errorf("apply migration v2: %w", err)
 		}
 		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion))
 		return err

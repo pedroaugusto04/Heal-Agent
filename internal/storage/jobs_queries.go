@@ -3,13 +3,16 @@ package storage
 const (
 	enqueueJobSQL = `
 INSERT INTO repair_jobs(
-	repo, issue_number, issue_url, title, body, revision, created_at, next_at
-) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(repo, issue_number) DO UPDATE SET
+	repo, issue_number, issue_url, title, body, revision, head_branch, kind, workflow_run_id, dedup_key, created_at, next_at
+) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(dedup_key) DO UPDATE SET
 	issue_url = excluded.issue_url,
 	title = excluded.title,
 	body = excluded.body,
 	revision = excluded.revision,
+	head_branch = excluded.head_branch,
+	kind = excluded.kind,
+	workflow_run_id = excluded.workflow_run_id,
 	created_at = excluded.created_at,
 	next_at = excluded.next_at,
 	started_at = NULL,
@@ -24,7 +27,7 @@ WHERE repair_jobs.finished_at IS NOT NULL`
 
 	selectNextJobSQL = `
 SELECT
-	id, repo, issue_number, issue_url, title, body, revision, created_at,
+	id, repo, issue_number, issue_url, title, body, revision, head_branch, kind, workflow_run_id, dedup_key, created_at,
 	started_at IS NOT NULL, outcome, pr_url, close_issue, comment_attempts, comment_done, notify_attempts
 FROM repair_jobs
 WHERE finished_at IS NULL AND next_at <= ?

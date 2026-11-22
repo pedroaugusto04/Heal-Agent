@@ -84,15 +84,18 @@ func runServer(ctx context.Context, cfg ServerConfig) (err error) {
 	if err != nil {
 		return err
 	}
-	repairWorker, err := worker.NewWorker(store, ghClient, agentFixer, cfg.Notifier)
+	repairWorker, err := worker.NewWorker(store, ghClient, agentFixer, cfg.Notifier, cfg.PRDelivery)
 	if err != nil {
 		return err
 	}
 	webhookHandler, err := github.NewWebhookHandler(store, github.WebhookConfig{
-		Secret:         cfg.WebhookSecret,
-		TriggerLabel:   cfg.TriggerLabel,
-		AllowedRepos:   cfg.AllowedRepos,
-		AllowedAuthors: cfg.AllowedAuthors,
+		Secret:           cfg.WebhookSecret,
+		TriggerLabel:     cfg.TriggerLabel,
+		AllowedRepos:     cfg.AllowedRepos,
+		AllowedAuthors:   cfg.AllowedAuthors,
+		AllowedWorkflows: cfg.AllowedWorkflows,
+		IgnoredWorkflows: cfg.IgnoredWorkflows,
+		BotLogins:        cfg.BotLogins,
 	})
 	if err != nil {
 		return err

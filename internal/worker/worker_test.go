@@ -14,12 +14,15 @@ import (
 )
 
 type fakeGitHub struct {
-	branch       string
-	sha          string
-	existingPR   string
-	draftedPRURL string
-	comments     []string
-	closedIssues []int
+	branch          string
+	sha             string
+	existingPR      string
+	draftedPRURL    string
+	committedSHA    string
+	failedLog       string
+	comments        []string
+	closedIssues    []int
+	committedBranch string
 }
 
 func (f *fakeGitHub) GetDefaultBranch(context.Context, string) (string, string, error) {
@@ -36,6 +39,18 @@ func (f *fakeGitHub) CloneArchive(context.Context, string, string) ([]byte, erro
 
 func (f *fakeGitHub) DraftRepair(context.Context, domain.IssueJob, string, string, domain.RepairResult) (string, error) {
 	return f.draftedPRURL, nil
+}
+
+func (f *fakeGitHub) CommitToBranch(_ context.Context, _ string, branch, _, _ string, _ []domain.RepairChange) (string, error) {
+	f.committedBranch = branch
+	if f.committedSHA != "" {
+		return f.committedSHA, nil
+	}
+	return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", nil
+}
+
+func (f *fakeGitHub) FetchFailedJobLog(context.Context, string, int64) (string, error) {
+	return f.failedLog, nil
 }
 
 func (f *fakeGitHub) PostComment(_ context.Context, _ string, _ int, body string) error {
@@ -144,7 +159,7 @@ func TestWorkerLifecycleDraftPRNoChangeCloseAndFailureKeepOpen(t *testing.T) {
 				draftedPRURL: "https://github.com/owner/service/pull/16",
 			}
 			notif := &fakeNotifier{}
-			w, err := worker.NewWorker(store, gh, tc.agent, notif)
+			w, err := worker.NewWorker(store, gh, tc.agent, notif, "commit")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,5 +186,119 @@ func TestWorkerLifecycleDraftPRNoChangeCloseAndFailureKeepOpen(t *testing.T) {
 				t.Fatalf("expected job to be finished, got NextJob = %+v, %v", next, err)
 			}
 		})
+	}
+}
+
+func TestWorkerCIPRDirectCommit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "worker_pr.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = store.Close()
+	})
+
+	job := domain.IssueJob{
+		Kind:          domain.JobKindCIPR,
+		Repo:          "owner/service",
+		IssueNumber:   42,
+		IssueURL:      "https://github.com/owner/service/pull/42",
+		Title:         "CI failure in PR #42",
+		Revision:      "1111111111111111111111111111111111111111",
+		HeadBranch:    "feature-fix",
+		WorkflowRunID: 555,
+	}
+	if _, err := store.EnqueueJob(ctx, job, now); err != nil {
+		t.Fatal(err)
+	}
+
+	gh := &fakeGitHub{
+		branch:       "main",
+		sha:          "0000000000000000000000000000000000000000",
+		committedSHA: "cccccccccccccccccccccccccccccccccccccccc",
+		failedLog:    "AssertionError: expected true got false",
+	}
+	agent := fakeAgent{
+		result: domain.RepairResult{
+			Explanation: "Fixed failing test assertion.",
+			Changes:     []domain.RepairChange{{Path: "test.go", Mode: "100644", Content: "package test"}},
+		},
+	}
+	notif := &fakeNotifier{}
+	w, err := worker.NewWorker(store, gh, agent, notif, "commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Process(ctx, now); err != nil {
+		t.Fatalf("Process() = %v", err)
+	}
+
+	if gh.committedBranch != "feature-fix" {
+		t.Fatalf("committedBranch = %q, want feature-fix", gh.committedBranch)
+	}
+	if len(gh.comments) != 1 || !strings.Contains(gh.comments[0], "Pushed fix commit") {
+		t.Fatalf("PR comments = %+v, want fix comment", gh.comments)
+	}
+	if len(notif.jobs) != 1 {
+		t.Fatalf("notifications sent = %d, want 1", len(notif.jobs))
+	}
+}
+
+func TestWorkerCIMainDraftPR(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "worker_main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = store.Close()
+	})
+
+	job := domain.IssueJob{
+		Kind:          domain.JobKindCIMain,
+		Repo:          "owner/service",
+		IssueNumber:   0,
+		IssueURL:      "https://github.com/owner/service/actions/runs/666",
+		Title:         "CI failure on main",
+		Revision:      "3333333333333333333333333333333333333333",
+		HeadBranch:    "main",
+		WorkflowRunID: 666,
+	}
+	if _, err := store.EnqueueJob(ctx, job, now); err != nil {
+		t.Fatal(err)
+	}
+
+	gh := &fakeGitHub{
+		branch:       "main",
+		sha:          "3333333333333333333333333333333333333333",
+		draftedPRURL: "https://github.com/owner/service/pull/99",
+	}
+	agent := fakeAgent{
+		result: domain.RepairResult{
+			Explanation: "Fixed main branch broken build.",
+			Changes:     []domain.RepairChange{{Path: "main.go", Mode: "100644", Content: "package main"}},
+		},
+	}
+	notif := &fakeNotifier{}
+	w, err := worker.NewWorker(store, gh, agent, notif, "commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Process(ctx, now); err != nil {
+		t.Fatalf("Process() = %v", err)
+	}
+
+	if len(gh.comments) != 0 {
+		t.Fatalf("comments = %+v, want 0 for main CI (issueNumber=0)", gh.comments)
+	}
+	if len(notif.jobs) != 1 || notif.jobs[0].Outcome.PRURL != "https://github.com/owner/service/pull/99" {
+		t.Fatalf("notifications = %+v, want Draft PR URL", notif.jobs)
 	}
 }

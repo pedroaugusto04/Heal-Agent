@@ -28,26 +28,34 @@ type GitHub interface {
 	FindPullRequest(ctx context.Context, repo, branch string) (string, error)
 	CloneArchive(ctx context.Context, repo, commit string) ([]byte, error)
 	DraftRepair(ctx context.Context, job domain.IssueJob, baseBranch, baseSHA string, result domain.RepairResult) (string, error)
+	CommitToBranch(ctx context.Context, repo, branch, parentSHA, message string, changes []domain.RepairChange) (string, error)
+	FetchFailedJobLog(ctx context.Context, repo string, runID int64) (string, error)
 	PostComment(ctx context.Context, repo string, issueNumber int, body string) error
 	CloseIssue(ctx context.Context, repo string, issueNumber int) error
 }
 
 type Worker struct {
-	store    Store
-	gh       GitHub
-	agent    domain.RepositoryAgent
-	notifier domain.Notifier
+	store      Store
+	gh         GitHub
+	agent      domain.RepositoryAgent
+	notifier   domain.Notifier
+	prDelivery string
 }
 
-func NewWorker(store Store, gh GitHub, agent domain.RepositoryAgent, notifier domain.Notifier) (*Worker, error) {
+func NewWorker(store Store, gh GitHub, agent domain.RepositoryAgent, notifier domain.Notifier, prDelivery string) (*Worker, error) {
 	if store == nil || gh == nil || agent == nil || notifier == nil {
 		return nil, errors.New("worker requires store, github client, repository agent, and notifier")
 	}
+	prDelivery = strings.ToLower(strings.TrimSpace(prDelivery))
+	if prDelivery == "" {
+		prDelivery = "commit"
+	}
 	return &Worker{
-		store:    store,
-		gh:       gh,
-		agent:    agent,
-		notifier: notifier,
+		store:      store,
+		gh:         gh,
+		agent:      agent,
+		notifier:   notifier,
+		prDelivery: prDelivery,
 	}, nil
 }
 
@@ -104,6 +112,17 @@ func (w *Worker) Process(ctx context.Context, now time.Time) error {
 }
 
 func (w *Worker) propose(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
+	switch job.Kind {
+	case domain.JobKindCIBranch:
+		return w.proposeCIBranch(ctx, job)
+	case domain.JobKindCIPR:
+		return w.proposeCIPR(ctx, job)
+	default:
+		return w.proposeIssue(ctx, job)
+	}
+}
+
+func (w *Worker) proposeIssue(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
 	existingPR, err := w.gh.FindPullRequest(ctx, job.Repo, github.RepairBranchName(job.IssueNumber))
 	if err != nil {
 		return domain.RepairOutcome{}, err
@@ -145,14 +164,111 @@ func (w *Worker) propose(ctx context.Context, job domain.IssueJob) (domain.Repai
 	if err != nil {
 		return domain.RepairOutcome{}, err
 	}
-	summary := "Draft PR opened for CI and review. " + result.Explanation
+	return domain.RepairOutcome{
+		Summary: formatOutcomeSummary("Draft PR opened for CI and review. ", result),
+		PRURL:   prURL,
+	}, nil
+}
+
+func (w *Worker) proposeCIBranch(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
+	w.ensureCILog(ctx, &job)
+	repairBranch := github.JobRepairBranch(job)
+	existingPR, err := w.gh.FindPullRequest(ctx, job.Repo, repairBranch)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	if existingPR != "" {
+		return domain.RepairOutcome{
+			Summary: fmt.Sprintf("Draft PR already exists for CI failure on %s.", job.HeadBranch),
+			PRURL:   existingPR,
+		}, nil
+	}
+	branch := job.HeadBranch
+	if branch == "" {
+		b, _, err := w.gh.GetDefaultBranch(ctx, job.Repo)
+		if err != nil {
+			return domain.RepairOutcome{}, err
+		}
+		branch = b
+	}
+	input, err := w.buildRepairInput(ctx, job, job.Revision)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	result, err := w.agent.Repair(ctx, input)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	if len(result.Changes) == 0 {
+		return domain.RepairOutcome{
+			Summary: fmt.Sprintf("No draft PR was opened for CI failure on %s. %s", job.HeadBranch, result.Explanation),
+		}, nil
+	}
+	prURL, err := w.gh.DraftRepair(ctx, job, branch, job.Revision, result)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	return domain.RepairOutcome{
+		Summary: formatOutcomeSummary(fmt.Sprintf("Draft PR opened for CI failure on %s. ", job.HeadBranch), result),
+		PRURL:   prURL,
+	}, nil
+}
+
+func (w *Worker) proposeCIPR(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
+	w.ensureCILog(ctx, &job)
+	input, err := w.buildRepairInput(ctx, job, job.Revision)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	result, err := w.agent.Repair(ctx, input)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	if len(result.Changes) == 0 {
+		return domain.RepairOutcome{
+			Summary: "No code changes proposed for PR CI failure. " + result.Explanation,
+		}, nil
+	}
+	if w.prDelivery == "draft_pr" {
+		prURL, err := w.gh.DraftRepair(ctx, job, job.HeadBranch, job.Revision, result)
+		if err != nil {
+			return domain.RepairOutcome{}, err
+		}
+		return domain.RepairOutcome{
+			Summary: formatOutcomeSummary("Draft PR opened to resolve CI failure. ", result),
+			PRURL:   prURL,
+		}, nil
+	}
+
+	commitMsg := fmt.Sprintf("fix(ci): repair test failure in PR #%d\n\n[heal-agent] Automatic fix for CI failure in workflow run #%d.\n%s\n\nHeal-Agent: auto-repair",
+		job.IssueNumber, job.WorkflowRunID, result.Explanation)
+	commitSHA, err := w.gh.CommitToBranch(ctx, job.Repo, job.HeadBranch, job.Revision, commitMsg, result.Changes)
+	if err != nil {
+		return domain.RepairOutcome{}, err
+	}
+	short := commitSHA
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	return domain.RepairOutcome{
+		Summary: formatOutcomeSummary(fmt.Sprintf("Pushed fix commit %s to branch %s.\n\n", short, job.HeadBranch), result),
+	}, nil
+}
+
+func (w *Worker) ensureCILog(ctx context.Context, job *domain.IssueJob) {
+	if job.Body == "" && job.WorkflowRunID > 0 {
+		if log, err := w.gh.FetchFailedJobLog(ctx, job.Repo, job.WorkflowRunID); err == nil && log != "" {
+			job.Body = log
+		}
+	}
+}
+
+func formatOutcomeSummary(prefix string, result domain.RepairResult) string {
+	summary := prefix + result.Explanation
 	if result.Impact != "" {
 		summary += "\n\nExpected impact: " + result.Impact
 	}
-	return domain.RepairOutcome{
-		Summary: summary,
-		PRURL:   prURL,
-	}, nil
+	return summary
 }
 
 func (w *Worker) buildRepairInput(ctx context.Context, job domain.IssueJob, baseSHA string) (domain.RepairInput, error) {
@@ -181,7 +297,8 @@ func (w *Worker) buildRepairInput(ctx context.Context, job domain.IssueJob, base
 }
 
 func (w *Worker) recoverJob(ctx context.Context, job domain.IssueJob, now time.Time) error {
-	prURL, err := w.gh.FindPullRequest(ctx, job.Repo, github.RepairBranchName(job.IssueNumber))
+	branch := github.JobRepairBranch(job)
+	prURL, err := w.gh.FindPullRequest(ctx, job.Repo, branch)
 	if err != nil {
 		slog.Warn("Could not check interrupted repair PR", "job_id", job.ID, "error", err)
 	}
@@ -205,7 +322,12 @@ func (w *Worker) finish(ctx context.Context, job domain.IssueJob, now time.Time,
 }
 
 func (w *Worker) reportOutcome(ctx context.Context, job domain.IssueJob, now time.Time) error {
-	if job.CommentDone {
+	if job.CommentDone || job.Kind == domain.JobKindCIBranch || job.IssueNumber <= 0 {
+		if !job.CommentDone {
+			if storeErr := w.store.RecordCommentDone(ctx, job.ID); storeErr != nil {
+				return storeErr
+			}
+		}
 		return w.notifyOutcome(ctx, job, now)
 	}
 	body := fmt.Sprintf("### heal-agent outcome\n\n<pre>%s</pre>", html.EscapeString(job.Outcome.Summary))
@@ -217,7 +339,7 @@ func (w *Worker) reportOutcome(ctx context.Context, job domain.IssueJob, now tim
 		delay := time.Minute * (1 << job.CommentAttempts)
 		return errors.Join(err, w.store.RetryComment(ctx, job.ID, now.Add(delay)))
 	}
-	if err == nil && job.Outcome.CloseIssue && job.Outcome.PRURL == "" {
+	if err == nil && job.Outcome.CloseIssue && job.Outcome.PRURL == "" && job.Kind == domain.JobKindIssue {
 		if closeErr := w.gh.CloseIssue(ctx, job.Repo, job.IssueNumber); closeErr != nil {
 			slog.Warn("Could not close issue after no-change diagnosis", "repo", job.Repo, "issue", job.IssueNumber, "error", closeErr)
 		}
