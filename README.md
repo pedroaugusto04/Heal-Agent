@@ -13,7 +13,7 @@ It acts as an autonomous first responder: you wake up to a draft pull request th
 
 ---
 
-## How It Works (The Core Mechanism)
+## How It Works
 
 ```
 GitHub Issue (labeled 'heal-agent')
@@ -56,7 +56,6 @@ GitHub Issue (labeled 'heal-agent')
 - **Multi-Provider Fallback:** Supports a customizable fallback chain between **Codex** (OpenAI) and **AGY** (Google Antigravity/Gemini). If one provider experiences a timeout or rate limit, the next seamlessly takes over.
 - **Configurable Models & Reasoning:** Independently configure models and reasoning effort levels for both Codex (`HEAL_AGENT_CODEX_MODEL`, `HEAL_AGENT_CODEX_EFFORT`) and AGY (`HEAL_AGENT_AGY_MODEL`, `HEAL_AGENT_AGY_EFFORT`).
 - **Network Isolation:** Built-in cgroup firewall rules block access to local host services (databases, internal APIs on `127.0.0.0/8`), private networks (RFC 1918), and cloud metadata services (`169.254.169.254`), while allowing DNS and outbound public traffic for package managers and AI APIs.
-- **Flexible Deployment:** Deploy automatically via GitHub Actions CI/CD or with the self-contained deployment script supporting architecture auto-detection (`x86_64`/`amd64` and `aarch64`/`arm64`).
 
 ---
 
@@ -124,43 +123,9 @@ HEAL_AGENT_PROVIDERS=codex,agy
 HEAL_AGENT_TELEGRAM_BOT_TOKEN=
 HEAL_AGENT_TELEGRAM_CHAT_ID=
 HEAL_AGENT_WEBHOOK_URL=
-
-# ==============================================================================
-# Production Deployment Configuration (used by scripts/deploy.sh)
-# ==============================================================================
-
-VPS_HOST=your.vps.ip
-VPS_USER=ubuntu
-VPS_SSH_KEY=/path/to/your/ssh-key.key
-HEAL_AGENT_REMOTE_DIR=heal-agent
-APP_FRONT_PORT=8089
-# TARGET_ARCH= # arm64 or amd64 (auto-detected via SSH if left blank)
-PUBLIC_WEBHOOK_URL=https://your-domain/heal-agent/webhooks/github
-SETUP_NGINX=true
 ```
 
-### 3. Deployment
-
-#### Option A: Automated via GitHub Actions
-
-Heal-Agent includes a production GitHub Actions workflow ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)). When you push to `main` (or trigger `workflow_dispatch`), it will:
-1. Run `go test -v -race ./...` and `go vet ./...`.
-2. Cross-compile the host bridge binary.
-3. Synchronize files to your server via SSH/rsync.
-4. Restart the systemd `heal-agent-bridge.service` and rebuild the Docker container.
-5. Verify health check on `http://127.0.0.1:18081/healthz`.
-
-#### Option B: Manual Deployment Script
-
-You can also deploy directly from your local terminal:
-
-```bash
-./scripts/deploy.sh
-```
-
-The script runs quality checks, cross-compiles the host binary for your server's target architecture (auto-detected as `amd64` or `arm64`), synchronizes files, configures Nginx, and launches the systemd bridge and Docker container.
-
-### 4. Configure GitHub Webhook
+### 3. Configure GitHub Webhook
 
 In your GitHub repository (or organization) settings under **Settings > Webhooks > Add webhook**:
 
