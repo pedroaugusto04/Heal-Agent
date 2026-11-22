@@ -1,0 +1,168 @@
+name: Deploy heal-agent
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-heal-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  APP_DIR_NAME: ${{ vars.APP_DIR_NAME || 'heal-agent' }}
+
+jobs:
+  test-and-deploy:
+    name: Test, Build ARM64 & Deploy to VPS
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.25
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: true
+
+      - name: Run tests with race detector and go vet
+        run: |
+          go test -v -race ./...
+          go vet ./...
+
+      - name: Cross-compile linux/arm64 binary for host bridge
+        run: |
+          mkdir -p .deploy
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o .deploy/heal-agent ./cmd/heal-agent
+
+      - name: Generate production .env file (if secrets configured)
+        env:
+          HEAL_AGENT_WEBHOOK_SECRET: ${{ secrets.HEAL_AGENT_WEBHOOK_SECRET }}
+          HEAL_AGENT_GITHUB_TOKEN: ${{ secrets.HEAL_AGENT_GITHUB_TOKEN }}
+          HEAL_AGENT_REPOS: ${{ vars.HEAL_AGENT_REPOS || format('{0}/*', github.repository_owner) }}
+          HEAL_AGENT_TRIGGER_LABEL: ${{ vars.HEAL_AGENT_TRIGGER_LABEL || 'heal-agent' }}
+          HEAL_AGENT_LISTEN_ADDR: ${{ vars.HEAL_AGENT_LISTEN_ADDR || '127.0.0.1:18081' }}
+          HEAL_AGENT_SOCKET_DIR: ${{ vars.HEAL_AGENT_SOCKET_DIR || '/run/heal-agent' }}
+          HEAL_AGENT_PROVIDERS: ${{ vars.HEAL_AGENT_PROVIDERS || 'codex,agy' }}
+          HEAL_AGENT_CODEX_MODEL: ${{ vars.HEAL_AGENT_CODEX_MODEL || 'gpt-6-luna' }}
+          HEAL_AGENT_CODEX_EFFORT: ${{ vars.HEAL_AGENT_CODEX_EFFORT || 'medium' }}
+          HEAL_AGENT_AGY_MODEL: ${{ vars.HEAL_AGENT_AGY_MODEL || 'gemini-3.8-flash-medium' }}
+          HEAL_AGENT_AGY_EFFORT: ${{ vars.HEAL_AGENT_AGY_EFFORT || 'medium' }}
+          HEAL_AGENT_TELEGRAM_BOT_TOKEN: ${{ secrets.HEAL_AGENT_TELEGRAM_BOT_TOKEN }}
+          HEAL_AGENT_TELEGRAM_CHAT_ID: ${{ secrets.HEAL_AGENT_TELEGRAM_CHAT_ID || vars.HEAL_AGENT_TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -n "$HEAL_AGENT_WEBHOOK_SECRET" ] && [ -n "$HEAL_AGENT_GITHUB_TOKEN" ]; then
+            cat << EOF > .deploy/.env
+HEAL_AGENT_WEBHOOK_SECRET=${HEAL_AGENT_WEBHOOK_SECRET}
+HEAL_AGENT_GITHUB_TOKEN=${HEAL_AGENT_GITHUB_TOKEN}
+HEAL_AGENT_REPOS=${HEAL_AGENT_REPOS}
+HEAL_AGENT_TRIGGER_LABEL=${HEAL_AGENT_TRIGGER_LABEL}
+HEAL_AGENT_LISTEN_ADDR=${HEAL_AGENT_LISTEN_ADDR}
+HEAL_AGENT_SOCKET_DIR=${HEAL_AGENT_SOCKET_DIR}
+HEAL_AGENT_PROVIDERS=${HEAL_AGENT_PROVIDERS}
+HEAL_AGENT_CODEX_MODEL=${HEAL_AGENT_CODEX_MODEL}
+HEAL_AGENT_CODEX_EFFORT=${HEAL_AGENT_CODEX_EFFORT}
+HEAL_AGENT_AGY_MODEL=${HEAL_AGENT_AGY_MODEL}
+HEAL_AGENT_AGY_EFFORT=${HEAL_AGENT_AGY_EFFORT}
+HEAL_AGENT_TELEGRAM_BOT_TOKEN=${HEAL_AGENT_TELEGRAM_BOT_TOKEN}
+HEAL_AGENT_TELEGRAM_CHAT_ID=${HEAL_AGENT_TELEGRAM_CHAT_ID}
+EOF
+            echo "Production .env prepared from GitHub secrets."
+          else
+            echo "Secrets not fully set in workflow; existing VPS .env will be preserved."
+          fi
+
+      - name: Ensure rsync is available on GitHub runner
+        run: |
+          if ! command -v rsync >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y rsync
+          fi
+
+      - name: Prepare SSH for App VPS sync
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'ubuntu' }}
+          APP_DIR_NAME: ${{ env.APP_DIR_NAME }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p 22 -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -p 22 -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" \
+            "mkdir -p ~/$APP_DIR_NAME"
+
+      - name: Sync repository and compiled binary to App VPS
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'ubuntu' }}
+          APP_DIR_NAME: ${{ env.APP_DIR_NAME }}
+        run: |
+          chmod +x scripts/heal-agent-bridge-start.sh scripts/heal-agent-net-guard.sh scripts/deploy.sh
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude '.deploy' \
+            --exclude '.env' \
+            --exclude '.env.*' \
+            --include '.env.example' \
+            -e "ssh -i ~/.ssh/deploy_key -p 22 -o StrictHostKeyChecking=yes" \
+            ./ "$SERVER_USER@$SERVER_HOST:~/$APP_DIR_NAME/"
+          rsync -az \
+            -e "ssh -i ~/.ssh/deploy_key -p 22 -o StrictHostKeyChecking=yes" \
+            .deploy/heal-agent "$SERVER_USER@$SERVER_HOST:/tmp/heal-agent.bin"
+          if [ -f .deploy/.env ]; then
+            rsync -az \
+              -e "ssh -i ~/.ssh/deploy_key -p 22 -o StrictHostKeyChecking=yes" \
+              .deploy/.env "$SERVER_USER@$SERVER_HOST:~/$APP_DIR_NAME/.env"
+          fi
+
+      - name: Update systemd bridge, Docker container & Nginx on App VPS
+        uses: appleboy/ssh-action@v1.2.4
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER || 'ubuntu' }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: 22
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+            APP_DIR="~/${{ env.APP_DIR_NAME }}"
+            eval APP_DIR_EXPANDED="$APP_DIR"
+
+            sudo install -m 0755 /tmp/heal-agent.bin /usr/local/bin/heal-agent
+            rm -f /tmp/heal-agent.bin
+            chmod +x "$APP_DIR_EXPANDED/scripts/heal-agent-bridge-start.sh"
+            chmod +x "$APP_DIR_EXPANDED/scripts/heal-agent-net-guard.sh"
+            sudo install -m 0755 "$APP_DIR_EXPANDED/scripts/heal-agent-net-guard.sh" /usr/local/bin/heal-agent-net-guard.sh
+
+            sudo cp "$APP_DIR_EXPANDED/deploy/heal-agent-bridge.service" /etc/systemd/system/heal-agent-bridge.service
+            sudo systemctl daemon-reload
+            sudo systemctl enable --now heal-agent-bridge.service
+            sudo systemctl restart heal-agent-bridge.service
+
+            sudo cp "$APP_DIR_EXPANDED/deploy/nginx/app-vps-heal-agent-front.conf" /etc/nginx/sites-available/heal-agent-front
+            sudo ln -sfn /etc/nginx/sites-available/heal-agent-front /etc/nginx/sites-enabled/heal-agent-front
+            sudo nginx -t && sudo systemctl reload nginx
+
+            cd "$APP_DIR_EXPANDED"
+            sudo docker compose -f compose.yaml -f compose.agent.yaml up -d --build --remove-orphans
+            sudo docker image prune -f
+
+            for attempt in $(seq 1 15); do
+              if [ "$(curl -sf http://127.0.0.1:18081/healthz || true)" = "ok" ]; then
+                echo "heal-agent healthz ok"
+                exit 0
+              fi
+              sleep 2
+            done
+            sudo docker logs --tail 50 heal-agent
+            exit 1

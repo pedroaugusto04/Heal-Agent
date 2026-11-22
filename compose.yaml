@@ -1,0 +1,30 @@
+services:
+  heal-agent:
+    build: .
+    image: heal-agent:local
+    labels:
+      service: heal-agent
+    container_name: heal-agent
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "${HEAL_AGENT_LISTEN_ADDR:-127.0.0.1:18081}:8080"
+    environment:
+      HEAL_AGENT_LISTEN_ADDR: ":8080"
+      HEAL_AGENT_DB_PATH: /data/heal-agent.db
+      HEAL_AGENT_SOCKET: /run/heal-agent/agent.sock
+      HEAL_AGENT_WEBHOOK_SECRET: ${HEAL_AGENT_WEBHOOK_SECRET:?Set HEAL_AGENT_WEBHOOK_SECRET}
+      HEAL_AGENT_GITHUB_TOKEN: ${HEAL_AGENT_GITHUB_TOKEN:?Set HEAL_AGENT_GITHUB_TOKEN}
+      HEAL_AGENT_REPOS: ${HEAL_AGENT_REPOS:?Set HEAL_AGENT_REPOS (e.g. owner/*)}
+      HEAL_AGENT_TRIGGER_LABEL: ${HEAL_AGENT_TRIGGER_LABEL:-heal-agent}
+      HEAL_AGENT_ALLOWED_AUTHORS: ${HEAL_AGENT_ALLOWED_AUTHORS:-}
+      HEAL_AGENT_WEBHOOK_URL: ${HEAL_AGENT_WEBHOOK_URL:-}
+      HEAL_AGENT_TELEGRAM_BOT_TOKEN: ${HEAL_AGENT_TELEGRAM_BOT_TOKEN:-}
+      HEAL_AGENT_TELEGRAM_CHAT_ID: ${HEAL_AGENT_TELEGRAM_CHAT_ID:-}
+    volumes:
+      - heal_agent_state:/data
+
+volumes:
+  heal_agent_state:

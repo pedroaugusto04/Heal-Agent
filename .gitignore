@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+.deploy/
+/heal-agent
+bin/

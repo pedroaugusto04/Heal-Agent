@@ -1,0 +1,11 @@
+services:
+  heal-agent:
+    environment:
+      HEAL_AGENT_SOCKET: /run/heal-agent/agent.sock
+    volumes:
+      - type: bind
+        source: ${HEAL_AGENT_SOCKET_DIR:?Set HEAL_AGENT_SOCKET_DIR to the private 0700 host socket directory}
+        target: /run/heal-agent
+        read_only: true
+        bind:
+          create_host_path: false

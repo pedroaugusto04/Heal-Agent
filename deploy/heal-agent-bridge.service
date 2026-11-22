@@ -1,0 +1,24 @@
+[Unit]
+Description=heal-agent host repair bridge (unified bwrap sandbox)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+Environment=HOME=/home/ubuntu
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/go/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin
+RuntimeDirectory=heal-agent
+RuntimeDirectoryMode=0700
+WorkingDirectory=/tmp
+ExecStart=/home/ubuntu/heal-agent/scripts/heal-agent-bridge-start.sh
+ExecStartPost=+/usr/local/bin/heal-agent-net-guard.sh
+Restart=on-failure
+RestartSec=5
+MemoryMax=2G
+TasksMax=512
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
