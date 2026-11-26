@@ -131,3 +131,22 @@ func TestDraftRepairAndGitHubClientLifecycle(t *testing.T) {
 		t.Fatalf("postedComment = %q", postedComment)
 	}
 }
+
+func TestFindPullRequestIgnoresClosedPullRequests(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/app/pulls" || r.URL.Query().Get("state") != "open" {
+			t.Errorf("request = %s, want open pull requests", r.URL.String())
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(server.Close)
+	client, err := github.NewClient("test-token", server.URL, server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url, err := client.FindPullRequest(t.Context(), "owner/app", "heal-agent/issue-2")
+	if err != nil || url != "" {
+		t.Fatalf("FindPullRequest() = %q, %v, want no open pull request", url, err)
+	}
+}

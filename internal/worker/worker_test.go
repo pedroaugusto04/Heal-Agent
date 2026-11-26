@@ -22,6 +22,7 @@ type fakeGitHub struct {
 	failedLog       string
 	comments        []string
 	closedIssues    []int
+	draftOpened     bool
 	committedBranch string
 }
 
@@ -38,6 +39,7 @@ func (f *fakeGitHub) CloneArchive(context.Context, string, string) ([]byte, erro
 }
 
 func (f *fakeGitHub) DraftRepair(context.Context, domain.IssueJob, string, string, domain.RepairResult) (string, error) {
+	f.draftOpened = true
 	return f.draftedPRURL, nil
 }
 
@@ -97,9 +99,10 @@ func TestWorkerLifecycleDraftPRNoChangeCloseAndFailureKeepOpen(t *testing.T) {
 			name: "opens draft PR, comments link, notifies, and keeps issue open for PR merge",
 			agent: fakeAgent{
 				result: domain.RepairResult{
+					Status:      domain.RepairValidated,
 					Explanation: "Fixed off-by-one slice bound.",
 					Impact:      "Prevents panic on empty input.",
-					Validation:  "go test ./...",
+					Validation:  "go test ./... passed",
 					Changes:     []domain.RepairChange{{Path: "main.go", Mode: "100644", Content: "package main"}},
 				},
 			},
@@ -111,12 +114,35 @@ func TestWorkerLifecycleDraftPRNoChangeCloseAndFailureKeepOpen(t *testing.T) {
 			name: "closes issue when agent determines no code fix is needed",
 			agent: fakeAgent{
 				result: domain.RepairResult{
+					Status:      domain.RepairNoChange,
 					Explanation: "Transient upstream DNS timeout; no repository bug.",
 				},
 			},
 			wantPR:         false,
 			wantIssueClose: true,
-			wantSummarySub: "No draft PR was opened.",
+			wantSummarySub: "No repair was needed.",
+		},
+		{
+			name: "keeps issue open and reports failing tests after a successful build",
+			agent: fakeAgent{
+				result: domain.RepairResult{
+					Status:      domain.RepairBlocked,
+					Explanation: "Jest could not load the upgraded dependency.",
+					Validation:  "npm run build passed. npm test failed in 29 suites.",
+				},
+			},
+			wantSummarySub: "npm test failed in 29 suites.",
+		},
+		{
+			name: "rejects a patch from an older bridge without a status",
+			agent: fakeAgent{
+				result: domain.RepairResult{
+					Explanation: "Updated the dependencies.",
+					Validation:  "npm run build passed. npm test failed.",
+					Changes:     []domain.RepairChange{{Path: "package.json", Mode: "100644", Content: "{}"}},
+				},
+			},
+			wantSummarySub: "The agent did not provide a validated patch.",
 		},
 		{
 			name: "keeps issue open when repair attempt fails with technical error",
@@ -174,6 +200,9 @@ func TestWorkerLifecycleDraftPRNoChangeCloseAndFailureKeepOpen(t *testing.T) {
 			if (len(gh.closedIssues) == 1) != tc.wantIssueClose {
 				t.Fatalf("closedIssues = %v, wantIssueClose = %v", gh.closedIssues, tc.wantIssueClose)
 			}
+			if gh.draftOpened != tc.wantPR {
+				t.Fatalf("draft opened = %v, want %v", gh.draftOpened, tc.wantPR)
+			}
 			if len(notif.jobs) != 1 {
 				t.Fatalf("notifications sent = %d, want 1", len(notif.jobs))
 			}
@@ -223,7 +252,9 @@ func TestWorkerCIPRDirectCommit(t *testing.T) {
 	}
 	agent := fakeAgent{
 		result: domain.RepairResult{
+			Status:      domain.RepairValidated,
 			Explanation: "Fixed failing test assertion.",
+			Validation:  "go test ./... passed",
 			Changes:     []domain.RepairChange{{Path: "test.go", Mode: "100644", Content: "package test"}},
 		},
 	}
@@ -281,7 +312,9 @@ func TestWorkerCIMainDraftPR(t *testing.T) {
 	}
 	agent := fakeAgent{
 		result: domain.RepairResult{
+			Status:      domain.RepairValidated,
 			Explanation: "Fixed main branch broken build.",
+			Validation:  "go test ./... passed",
 			Changes:     []domain.RepairChange{{Path: "main.go", Mode: "100644", Content: "package main"}},
 		},
 	}
@@ -300,5 +333,58 @@ func TestWorkerCIMainDraftPR(t *testing.T) {
 	}
 	if len(notif.jobs) != 1 || notif.jobs[0].Outcome.PRURL != "https://github.com/owner/service/pull/99" {
 		t.Fatalf("notifications = %+v, want Draft PR URL", notif.jobs)
+	}
+}
+
+func TestWorkerBlocksUnvalidatedCIRepairs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		kind     domain.JobKind
+		delivery string
+	}{
+		{"branch draft", domain.JobKindCIBranch, "commit"},
+		{"PR draft", domain.JobKindCIPR, "draft_pr"},
+		{"PR commit", domain.JobKindCIPR, "commit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "worker.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := store.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			job := domain.IssueJob{Kind: tc.kind, Repo: "owner/service", IssueNumber: 42, HeadBranch: "feature", Revision: strings.Repeat("a", 40)}
+			now := time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
+			if _, err := store.EnqueueJob(ctx, job, now); err != nil {
+				t.Fatal(err)
+			}
+			gh := &fakeGitHub{draftedPRURL: "https://github.com/owner/service/pull/99"}
+			notif := &fakeNotifier{}
+			agent := fakeAgent{result: domain.RepairResult{
+				Status:      domain.RepairBlocked,
+				Explanation: "The CI failure still reproduces.",
+				Validation:  "go test ./... failed",
+				Changes:     []domain.RepairChange{{Path: "main.go", Mode: "100644", Content: "package main"}},
+			}}
+			w, err := worker.NewWorker(store, gh, agent, notif, tc.delivery)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Process(ctx, now); err != nil {
+				t.Fatal(err)
+			}
+			if gh.draftOpened || gh.committedBranch != "" {
+				t.Fatalf("unvalidated changes were published: draft opened = %v, commit branch = %q", gh.draftOpened, gh.committedBranch)
+			}
+			if len(notif.jobs) != 1 || !strings.Contains(notif.jobs[0].Outcome.Summary, agent.result.Validation) {
+				t.Fatalf("missing validation failure in outcome: %+v", notif.jobs)
+			}
+		})
 	}
 }

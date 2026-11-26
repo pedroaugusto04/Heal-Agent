@@ -146,7 +146,7 @@ func (c *Client) FindPullRequest(ctx context.Context, repo, branch string) (stri
 		return "", errors.New("GitHub repository must be in owner/name format")
 	}
 	owner, _, _ := strings.Cut(repo, "/")
-	query := url.Values{"state": {"all"}, "head": {owner + ":" + branch}, "per_page": {"1"}}
+	query := url.Values{"state": {"open"}, "head": {owner + ":" + branch}, "per_page": {"1"}}
 	var pulls []struct {
 		HTMLURL string `json:"html_url"`
 	}
@@ -172,4 +172,3 @@ func (c *Client) CloseIssue(ctx context.Context, repo string, issueNumber int) e
 	payload := map[string]string{"state": "closed", "state_reason": "not_planned"}
 	return c.doJSON(ctx, http.MethodPatch, endpoint, payload, http.StatusOK, nil)
 }
-

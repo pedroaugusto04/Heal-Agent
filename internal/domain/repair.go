@@ -71,7 +71,16 @@ type RepairChange struct {
 	Content string `json:"content"`
 }
 
+type RepairStatus string
+
+const (
+	RepairValidated RepairStatus = "validated"
+	RepairNoChange  RepairStatus = "no_change"
+	RepairBlocked   RepairStatus = "blocked"
+)
+
 type RepairResult struct {
+	Status      RepairStatus   `json:"status"`
 	Impact      string         `json:"impact,omitempty"`
 	Validation  string         `json:"validation,omitempty"`
 	Explanation string         `json:"explanation"`

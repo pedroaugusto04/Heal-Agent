@@ -137,19 +137,12 @@ func (w *Worker) proposeIssue(ctx context.Context, job domain.IssueJob) (domain.
 	if err != nil {
 		return domain.RepairOutcome{}, err
 	}
-	input, err := w.buildRepairInput(ctx, job, baseSHA)
+	result, err := w.repair(ctx, job, baseSHA)
 	if err != nil {
 		return domain.RepairOutcome{}, err
 	}
-	result, err := w.agent.Repair(ctx, input)
-	if err != nil {
-		return domain.RepairOutcome{}, err
-	}
-	if len(result.Changes) == 0 {
-		return domain.RepairOutcome{
-			Summary:    "No draft PR was opened. " + result.Explanation,
-			CloseIssue: true,
-		}, nil
+	if outcome, done := unpublishedRepair(job.Kind, result); done {
+		return outcome, nil
 	}
 	currentBranch, currentSHA, err := w.gh.GetDefaultBranch(ctx, job.Repo)
 	if err != nil {
@@ -191,18 +184,12 @@ func (w *Worker) proposeCIBranch(ctx context.Context, job domain.IssueJob) (doma
 		}
 		branch = b
 	}
-	input, err := w.buildRepairInput(ctx, job, job.Revision)
+	result, err := w.repair(ctx, job, job.Revision)
 	if err != nil {
 		return domain.RepairOutcome{}, err
 	}
-	result, err := w.agent.Repair(ctx, input)
-	if err != nil {
-		return domain.RepairOutcome{}, err
-	}
-	if len(result.Changes) == 0 {
-		return domain.RepairOutcome{
-			Summary: fmt.Sprintf("No draft PR was opened for CI failure on %s. %s", job.HeadBranch, result.Explanation),
-		}, nil
+	if outcome, done := unpublishedRepair(job.Kind, result); done {
+		return outcome, nil
 	}
 	prURL, err := w.gh.DraftRepair(ctx, job, branch, job.Revision, result)
 	if err != nil {
@@ -216,18 +203,12 @@ func (w *Worker) proposeCIBranch(ctx context.Context, job domain.IssueJob) (doma
 
 func (w *Worker) proposeCIPR(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
 	w.ensureCILog(ctx, &job)
-	input, err := w.buildRepairInput(ctx, job, job.Revision)
+	result, err := w.repair(ctx, job, job.Revision)
 	if err != nil {
 		return domain.RepairOutcome{}, err
 	}
-	result, err := w.agent.Repair(ctx, input)
-	if err != nil {
-		return domain.RepairOutcome{}, err
-	}
-	if len(result.Changes) == 0 {
-		return domain.RepairOutcome{
-			Summary: "No code changes proposed for PR CI failure. " + result.Explanation,
-		}, nil
+	if outcome, done := unpublishedRepair(job.Kind, result); done {
+		return outcome, nil
 	}
 	if w.prDelivery == "draft_pr" {
 		prURL, err := w.gh.DraftRepair(ctx, job, job.HeadBranch, job.Revision, result)
@@ -271,7 +252,28 @@ func formatOutcomeSummary(prefix string, result domain.RepairResult) string {
 	return summary
 }
 
-func (w *Worker) buildRepairInput(ctx context.Context, job domain.IssueJob, baseSHA string) (domain.RepairInput, error) {
+func unpublishedRepair(kind domain.JobKind, result domain.RepairResult) (domain.RepairOutcome, bool) {
+	if result.Status == domain.RepairValidated && len(result.Changes) > 0 && strings.TrimSpace(result.Validation) != "" {
+		return domain.RepairOutcome{}, false
+	}
+	if result.Status == domain.RepairNoChange && len(result.Changes) == 0 {
+		return domain.RepairOutcome{
+			Summary:    "No repair was needed. " + result.Explanation,
+			CloseIssue: kind == domain.JobKindIssue,
+		}, true
+	}
+	summary := "No repair was published. "
+	if result.Status != domain.RepairBlocked {
+		summary += "The agent did not provide a validated patch. "
+	}
+	summary += result.Explanation
+	if result.Validation != "" {
+		summary += "\n\nChecks reported by the agent\n" + result.Validation
+	}
+	return domain.RepairOutcome{Summary: summary}, true
+}
+
+func (w *Worker) repair(ctx context.Context, job domain.IssueJob, baseSHA string) (domain.RepairResult, error) {
 	input := domain.RepairInput{
 		Repo:        job.Repo,
 		IssueNumber: job.IssueNumber,
@@ -284,16 +286,16 @@ func (w *Worker) buildRepairInput(ctx context.Context, job domain.IssueJob, base
 	}
 	archive, err := w.gh.CloneArchive(ctx, job.Repo, input.Revision)
 	if err != nil {
-		return input, err
+		return domain.RepairResult{}, err
 	}
 	input.Archive = archive
 	if !strings.EqualFold(input.Revision, baseSHA) {
 		input.BaseArchive, err = w.gh.CloneArchive(ctx, job.Repo, baseSHA)
 		if err != nil {
-			return input, err
+			return domain.RepairResult{}, err
 		}
 	}
-	return input, nil
+	return w.agent.Repair(ctx, input)
 }
 
 func (w *Worker) recoverJob(ctx context.Context, job domain.IssueJob, now time.Time) error {

@@ -52,6 +52,7 @@ GitHub Issue (labeled 'heal-agent')
 5. **Sandboxed Execution:** The host bridge executes `codex` (OpenAI) and/or `agy` (Google Gemini) inside a **Bubblewrap (`bwrap`)** sandbox with read-only system toolchains, dedicated caches (`~/.cache/heal-agent`), isolated `tmpfs` `/home/heal`, and an `nftables` cgroup network guard blocking access to host services and cloud metadata.
 6. **Independent Out-of-Sandbox Audit:** The agent's output is not blindly trusted. Changes are verified outside the sandbox via SHA-256 file hashing against strict allowlists (allowed source/config files and manifests up to 128 KiB, dependency lockfiles up to 4 MiB, max 24 files and 6 MiB total diff). Deployment configs, CI/CD (`.github/`), and Dockerfiles are strictly blocked.
 7. **Delivery & Notifications:**
+   - Publishes only after the agent reports that the required checks passed after its final change. If validation fails or cannot run, the job reports the blocker and leaves the issue open where applicable.
    - **In PRs:** Commits directly to the PR branch via fast-forward Git API and posts a diagnostic comment on the PR.
    - **On Direct Branch Pushes:** Opens a Draft PR targeting the affected branch with explanation and validation results in the description.
    - Optional team notifications via Telegram or HTTP webhook.

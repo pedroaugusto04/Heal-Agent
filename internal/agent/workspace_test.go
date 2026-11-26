@@ -9,7 +9,32 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"heal-agent/internal/domain"
 )
+
+func TestRepairReportRequiresExplicitStatusAndCheckResults(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		output string
+		want   domain.RepairStatus
+	}{
+		{"checks passed", `{"status":"validated","explanation":"Fixed regression","validation":"go test ./... passed"}`, domain.RepairValidated},
+		{"checks blocked", `{"status":"blocked","explanation":"Tests need a database"}`, domain.RepairBlocked},
+		{"no fix needed", `{"status":"no_change","explanation":"Already fixed"}`, domain.RepairNoChange},
+		{"missing status", `{"explanation":"Updated package","validation":"npm test failed"}`, ""},
+		{"unknown status", `{"status":"success","explanation":"Updated package","validation":"npm test failed"}`, ""},
+		{"missing check results", `{"status":"validated","explanation":"Updated package","validation":"  "}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := decodeRepairResult(tc.output)
+			if (err != nil) != (tc.want == "") || result.Status != tc.want {
+				t.Fatalf("decoded status = %q, err = %v, want status %q", result.Status, err, tc.want)
+			}
+		})
+	}
+}
 
 func TestWorkspaceAllowsSourceManifestsAndLargeLockfilesAndBlocksForbiddenPaths(t *testing.T) {
 	t.Parallel()
