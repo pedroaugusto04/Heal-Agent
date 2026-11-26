@@ -180,6 +180,8 @@ func TestUnifiedBwrapSandboxOptionsForCodexAndAGY(t *testing.T) {
 		joined := strings.Join(opts, " ")
 		for _, required := range []string{
 			"--die-with-parent",
+			"--unshare-user",
+			"--cap-drop ALL",
 			"--unshare-pid",
 			"--clearenv",
 			"--tmpfs /home/heal",

@@ -64,7 +64,7 @@ GitHub Issue (labeled 'heal-agent')
 - **Safe by Design:** The AI agent never receives `GITHUB_TOKEN` or cloud credentials. It only sees source code and native git history.
 - **Multi-Provider Fallback:** Supports a customizable fallback chain between **Codex** (OpenAI) and **AGY** (Google Antigravity/Gemini). If one provider experiences a timeout or rate limit, the next seamlessly takes over.
 - **Configurable Models & Reasoning:** Independently configure models and reasoning effort levels for both Codex (`HEAL_AGENT_CODEX_MODEL`, `HEAL_AGENT_CODEX_EFFORT`) and AGY (`HEAL_AGENT_AGY_MODEL`, `HEAL_AGENT_AGY_EFFORT`).
-- **Network Isolation:** Built-in cgroup firewall rules block access to local host services (databases, internal APIs on `127.0.0.0/8`), private networks (RFC 1918), and cloud metadata services (`169.254.169.254`), while allowing DNS and outbound public traffic for package managers and AI APIs.
+- **Network Isolation:** RootlessKit and slirp4netns give each repair its own loopback for local test servers. The bridge cgroup firewall blocks access to host services, private networks (RFC 1918), and cloud metadata while allowing DNS and outbound public traffic for package managers and AI APIs.
 
 ---
 
@@ -74,9 +74,9 @@ GitHub Issue (labeled 'heal-agent')
 
 - A Linux host/VPS (Ubuntu 22.04/24.04 recommended, `amd64` or `arm64`)
 - Docker & Docker Compose
-- `bubblewrap` installed on the host:
+- Sandbox tools installed on the host, with subordinate user and group IDs configured for the account that runs the bridge:
   ```bash
-  sudo apt-get install -y bubblewrap nftables
+  sudo apt-get install -y bubblewrap nftables rootlesskit slirp4netns uidmap
   ```
 - Host CLI for your AI provider (`codex` and/or `agy`) installed and authenticated on the host
 - Go 1.24+ (if compiling locally or modifying code)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,11 +21,21 @@ func (r agentRunner) isolatedCommand(ctx context.Context, repo, scratchDir strin
 	if err != nil {
 		return nil, fmt.Errorf("repository repair requires bubblewrap: %w", err)
 	}
+	rootlesskit, err := exec.LookPath("rootlesskit")
+	if err != nil {
+		return nil, fmt.Errorf("sandbox networking requires RootlessKit: %w", err)
+	}
 	options, err := r.buildBwrapOptions(repo, scratchDir, args)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, bwrap, options...)
+	networkOptions := []string{
+		"--net=slirp4netns", "--disable-host-loopback", "--copy-up=/etc", "--port-driver=none",
+		"--slirp4netns-sandbox=true", "--slirp4netns-seccomp=true",
+		bwrap,
+	}
+	cmd := exec.CommandContext(ctx, rootlesskit, append(networkOptions, options...)...)
+	cmd.Env = append(os.Environ(), "TMPDIR="+filepath.Dir(repo))
 	cmd.WaitDelay = time.Second
 	return cmd, nil
 }
@@ -37,6 +48,9 @@ func (r agentRunner) buildBwrapOptions(repo, scratchDir string, args []string) (
 	hostHome := os.Getenv("HOME")
 	options := []string{
 		"--die-with-parent", "--new-session",
+		// Keep the host user identity inside bubblewrap after RootlessKit maps it to root.
+		"--unshare-user", "--uid", strconv.Itoa(os.Getuid()), "--gid", strconv.Itoa(os.Getgid()),
+		"--cap-drop", "ALL",
 		"--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--proc", "/proc", "--dev", "/dev",
 		"--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", sandboxHome,

@@ -12,8 +12,8 @@ Environment=PATH=/home/ubuntu/.local/bin:/usr/local/go/bin:/snap/bin:/usr/local/
 RuntimeDirectory=heal-agent
 RuntimeDirectoryMode=0700
 WorkingDirectory=/tmp
+ExecStartPre=+/usr/local/bin/heal-agent-net-guard.sh
 ExecStart=/home/ubuntu/heal-agent/scripts/heal-agent-bridge-start.sh
-ExecStartPost=+/usr/local/bin/heal-agent-net-guard.sh
 Restart=on-failure
 RestartSec=5
 MemoryMax=2G
