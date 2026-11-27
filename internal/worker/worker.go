@@ -49,6 +49,9 @@ func NewWorker(store Store, gh GitHub, agent domain.RepositoryAgent, notifier do
 	if prDelivery == "" {
 		prDelivery = "commit"
 	}
+	if prDelivery != "commit" && prDelivery != "draft_pr" {
+		return nil, fmt.Errorf("invalid PR delivery mode %q (must be commit or draft_pr)", prDelivery)
+	}
 	return &Worker{
 		store:      store,
 		gh:         gh,

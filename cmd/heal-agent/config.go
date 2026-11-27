@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 
@@ -63,6 +64,9 @@ func loadServerConfig(getenv func(string) string) (ServerConfig, error) {
 	prDelivery := strings.ToLower(firstNonEmptyEnv(getenv, "HEAL_AGENT_PR_DELIVERY"))
 	if prDelivery == "" {
 		prDelivery = "commit"
+	}
+	if prDelivery != "commit" && prDelivery != "draft_pr" {
+		return ServerConfig{}, fmt.Errorf("HEAL_AGENT_PR_DELIVERY must be commit or draft_pr, got %q", prDelivery)
 	}
 	return ServerConfig{
 		ListenAddr:       listenAddr,

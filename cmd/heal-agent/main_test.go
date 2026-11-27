@@ -29,6 +29,16 @@ func TestLoadServerConfigAndCLIValidation(t *testing.T) {
 		t.Fatalf("unexpected ServerConfig defaults: %+v", cfg)
 	}
 
+	env["HEAL_AGENT_PR_DELIVERY"] = "draft-pr"
+	if _, err := loadServerConfig(getenv); err == nil {
+		t.Fatal("expected error for invalid HEAL_AGENT_PR_DELIVERY")
+	}
+	env["HEAL_AGENT_PR_DELIVERY"] = "draft_pr"
+	if cfg, err := loadServerConfig(getenv); err != nil || cfg.PRDelivery != "draft_pr" {
+		t.Fatalf("loadServerConfig(draft_pr) = %+v, %v", cfg, err)
+	}
+	delete(env, "HEAL_AGENT_PR_DELIVERY")
+
 	var out bytes.Buffer
 	if err := runCommand(context.Background(), []string{"--help"}, getenv, &out); err != nil {
 		t.Fatalf("runCommand(--help) error = %v", err)
