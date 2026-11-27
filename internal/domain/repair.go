@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -114,4 +115,40 @@ func ExtractDeployedRevision(body string) string {
 		return strings.ToLower(match[1])
 	}
 	return ""
+}
+
+// ComputeDedupKey returns the deterministic deduplication key for a repair job.
+func (j IssueJob) ComputeDedupKey() string {
+	switch j.Kind {
+	case JobKindCIBranch:
+		return fmt.Sprintf("branch:%s#%s@%s", j.Repo, j.HeadBranch, j.Revision)
+	case JobKindCIPR:
+		return fmt.Sprintf("pr:%s#%d@%s", j.Repo, j.IssueNumber, j.Revision)
+	default:
+		return fmt.Sprintf("issue:%s#%d", j.Repo, j.IssueNumber)
+	}
+}
+
+// RepairBranchName returns the deterministic branch name for an issue repair PR.
+func RepairBranchName(issueNumber int) string {
+	return fmt.Sprintf("heal-agent/issue-%d", issueNumber)
+}
+
+// RepairBranch returns the deterministic branch name for a repair job's draft PR.
+func (j IssueJob) RepairBranch() string {
+	if j.Kind == JobKindCIBranch || j.IssueNumber == 0 {
+		sha := j.Revision
+		if len(sha) > 7 {
+			sha = sha[:7]
+		}
+		if sha == "" {
+			sha = "fix"
+		}
+		branch := strings.ReplaceAll(j.HeadBranch, "/", "-")
+		if branch == "" {
+			branch = "branch"
+		}
+		return fmt.Sprintf("heal-agent/%s-%s", branch, sha)
+	}
+	return RepairBranchName(j.IssueNumber)
 }

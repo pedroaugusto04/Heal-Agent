@@ -111,7 +111,11 @@ func (w *Webhook) Notify(ctx context.Context, job domain.IssueJob) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if w.format == generic {
-		req.Header.Set("Idempotency-Key", fmt.Sprintf("heal-agent-%s-%d", job.Repo, job.IssueNumber))
+		dedupKey := job.DedupKey
+		if dedupKey == "" {
+			dedupKey = job.ComputeDedupKey()
+		}
+		req.Header.Set("Idempotency-Key", "heal-agent-"+dedupKey)
 	}
 	resp, err := w.client.Do(req)
 	if err != nil {

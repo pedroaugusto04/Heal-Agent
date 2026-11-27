@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"heal-agent/internal/domain"
@@ -18,14 +17,7 @@ func (s *SQLite) EnqueueJob(ctx context.Context, job domain.IssueJob, now time.T
 		job.Kind = domain.JobKindIssue
 	}
 	if job.DedupKey == "" {
-		switch job.Kind {
-		case domain.JobKindCIBranch:
-			job.DedupKey = fmt.Sprintf("branch:%s#%s@%s", job.Repo, job.HeadBranch, job.Revision)
-		case domain.JobKindCIPR:
-			job.DedupKey = fmt.Sprintf("pr:%s#%d@%s", job.Repo, job.IssueNumber, job.Revision)
-		default:
-			job.DedupKey = fmt.Sprintf("issue:%s#%d", job.Repo, job.IssueNumber)
-		}
+		job.DedupKey = job.ComputeDedupKey()
 	}
 	res, err := s.db.ExecContext(ctx, enqueueJobSQL,
 		job.Repo, job.IssueNumber, job.IssueURL, job.Title, job.Body, job.Revision,

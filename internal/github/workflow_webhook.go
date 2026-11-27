@@ -97,19 +97,18 @@ func (h *WebhookHandler) parseWorkflowRunEvent(body []byte) (domain.IssueJob, bo
 		if prNumber <= 0 || headBranch == "" {
 			return domain.IssueJob{}, false, nil
 		}
-		dedupKey := fmt.Sprintf("pr:%s#%d@%s", repo, prNumber, headSHA)
-		title := fmt.Sprintf("CI failure in PR #%d (%s)", prNumber, workflowDisplayName(payload))
-		return domain.IssueJob{
+		job := domain.IssueJob{
 			Kind:          domain.JobKindCIPR,
 			Repo:          repo,
 			IssueNumber:   prNumber,
 			IssueURL:      payload.WorkflowRun.HTMLURL,
-			Title:         title,
+			Title:         fmt.Sprintf("CI failure in PR #%d (%s)", prNumber, workflowDisplayName(payload)),
 			Revision:      headSHA,
 			HeadBranch:    headBranch,
 			WorkflowRunID: payload.WorkflowRun.ID,
-			DedupKey:      dedupKey,
-		}, true, nil
+		}
+		job.DedupKey = job.ComputeDedupKey()
+		return job, true, nil
 	}
 
 	headBranch := strings.TrimSpace(payload.WorkflowRun.HeadBranch)
@@ -119,19 +118,18 @@ func (h *WebhookHandler) parseWorkflowRunEvent(body []byte) (domain.IssueJob, bo
 	if headBranch == "" {
 		headBranch = "main"
 	}
-	dedupKey := fmt.Sprintf("branch:%s#%s@%s", repo, headBranch, headSHA)
-	title := fmt.Sprintf("CI failure on %s (%s)", headBranch, workflowDisplayName(payload))
-	return domain.IssueJob{
+	job := domain.IssueJob{
 		Kind:          domain.JobKindCIBranch,
 		Repo:          repo,
 		IssueNumber:   0,
 		IssueURL:      payload.WorkflowRun.HTMLURL,
-		Title:         title,
+		Title:         fmt.Sprintf("CI failure on %s (%s)", headBranch, workflowDisplayName(payload)),
 		Revision:      headSHA,
 		HeadBranch:    headBranch,
 		WorkflowRunID: payload.WorkflowRun.ID,
-		DedupKey:      dedupKey,
-	}, true, nil
+	}
+	job.DedupKey = job.ComputeDedupKey()
+	return job, true, nil
 }
 
 func workflowDisplayName(p workflowRunPayload) string {
@@ -201,9 +199,9 @@ func matchPattern(pattern, s string) bool {
 	if pattern == "*" || pattern == s {
 		return true
 	}
-	matched, err := filepath.Match(pattern, s)
-	if err == nil && matched {
+	if matched, err := filepath.Match(pattern, s); err == nil && matched {
 		return true
 	}
-	return strings.Contains(s, strings.Trim(pattern, "*"))
+	trimmed := strings.Trim(pattern, "*")
+	return trimmed != "" && strings.Contains(s, trimmed)
 }

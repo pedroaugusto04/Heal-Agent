@@ -150,3 +150,68 @@ func TestFindPullRequestIgnoresClosedPullRequests(t *testing.T) {
 		t.Fatalf("FindPullRequest() = %q, %v, want no open pull request", url, err)
 	}
 }
+
+func TestCommitToBranchAndCloseIssue(t *testing.T) {
+	t.Parallel()
+	var updatedRefPath string
+	var forceUpdate bool
+	var closedState string
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/owner/app/git/commits/1111111111111111111111111111111111111111", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"tree": map[string]any{"sha": "2222222222222222222222222222222222222222"}})
+	})
+	mux.HandleFunc("POST /repos/owner/app/git/trees", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "3333333333333333333333333333333333333333"})
+	})
+	mux.HandleFunc("POST /repos/owner/app/git/commits", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "4444444444444444444444444444444444444444"})
+	})
+	mux.HandleFunc("PATCH /repos/owner/app/git/refs/heads/feat/fix-ci", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			SHA   string `json:"sha"`
+			Force bool   `json:"force"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		updatedRefPath = r.URL.Path
+		forceUpdate = body.Force
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]any{"sha": body.SHA}})
+	})
+	mux.HandleFunc("PATCH /repos/owner/app/issues/9", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			State string `json:"state"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		closedState = body.State
+		_ = json.NewEncoder(w).Encode(map[string]any{"state": body.State})
+	})
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	client, err := github.NewClient("test-token", srv.URL, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha, err := client.CommitToBranch(t.Context(), "owner/app", "feat/fix-ci", "1111111111111111111111111111111111111111", "fix(ci): repair test", []domain.RepairChange{
+		{Path: "main_test.go", Mode: "100644", Content: "package main\n"},
+	})
+	if err != nil {
+		t.Fatalf("CommitToBranch() error = %v", err)
+	}
+	if sha != "4444444444444444444444444444444444444444" || updatedRefPath == "" || forceUpdate {
+		t.Fatalf("sha=%q, ref=%q, force=%v", sha, updatedRefPath, forceUpdate)
+	}
+	if err := client.CloseIssue(t.Context(), "owner/app", 9); err != nil {
+		t.Fatalf("CloseIssue() error = %v", err)
+	}
+	if closedState != "closed" {
+		t.Fatalf("closedState = %q, want closed", closedState)
+	}
+}

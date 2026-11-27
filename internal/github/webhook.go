@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -57,43 +58,9 @@ func NewWebhookHandler(queue JobQueue, cfg WebhookConfig) (*WebhookHandler, erro
 	if label == "" {
 		label = "heal-agent"
 	}
-	var repos []string
-	for _, r := range cfg.AllowedRepos {
-		trimmed := strings.ToLower(strings.TrimSpace(r))
-		if trimmed != "" {
-			repos = append(repos, trimmed)
-		}
-	}
+	repos := normalizeList(cfg.AllowedRepos)
 	if len(repos) == 0 {
 		return nil, errors.New("at least one allowed repository is required")
-	}
-	authors := make(map[string]struct{}, len(cfg.AllowedAuthors))
-	for _, a := range cfg.AllowedAuthors {
-		trimmed := strings.ToLower(strings.TrimSpace(a))
-		if trimmed != "" {
-			authors[trimmed] = struct{}{}
-		}
-	}
-	var allowedWfs []string
-	for _, w := range cfg.AllowedWorkflows {
-		trimmed := strings.ToLower(strings.TrimSpace(w))
-		if trimmed != "" {
-			allowedWfs = append(allowedWfs, trimmed)
-		}
-	}
-	var ignoredWfs []string
-	for _, w := range cfg.IgnoredWorkflows {
-		trimmed := strings.ToLower(strings.TrimSpace(w))
-		if trimmed != "" {
-			ignoredWfs = append(ignoredWfs, trimmed)
-		}
-	}
-	bots := make(map[string]struct{}, len(cfg.BotLogins))
-	for _, b := range cfg.BotLogins {
-		trimmed := strings.ToLower(strings.TrimSpace(b))
-		if trimmed != "" {
-			bots[trimmed] = struct{}{}
-		}
 	}
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -104,12 +71,32 @@ func NewWebhookHandler(queue JobQueue, cfg WebhookConfig) (*WebhookHandler, erro
 		secret:           []byte(secret),
 		triggerLabel:     label,
 		allowedRepos:     repos,
-		allowedAuthors:   authors,
-		allowedWorkflows: allowedWfs,
-		ignoredWorkflows: ignoredWfs,
-		botLogins:        bots,
+		allowedAuthors:   normalizeSet(cfg.AllowedAuthors),
+		allowedWorkflows: normalizeList(cfg.AllowedWorkflows),
+		ignoredWorkflows: normalizeList(cfg.IgnoredWorkflows),
+		botLogins:        normalizeSet(cfg.BotLogins),
 		now:              nowFn,
 	}, nil
+}
+
+func normalizeList(items []string) []string {
+	var out []string
+	for _, item := range items {
+		if trimmed := strings.ToLower(strings.TrimSpace(item)); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func normalizeSet(items []string) map[string]struct{} {
+	out := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		if trimmed := strings.ToLower(strings.TrimSpace(item)); trimmed != "" {
+			out[trimmed] = struct{}{}
+		}
+	}
+	return out
 }
 
 func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -119,14 +106,17 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBodyBytes+1))
 	if err != nil {
+		slog.Warn("Failed to read webhook body", "error", err)
 		http.Error(w, "failed to read request body", http.StatusBadRequest)
 		return
 	}
 	if len(body) > maxWebhookBodyBytes {
+		slog.Warn("Webhook payload exceeded size limit", "bytes", len(body))
 		http.Error(w, "webhook payload exceeds maximum size", http.StatusRequestEntityTooLarge)
 		return
 	}
 	if !verifySignature(h.secret, r.Header.Get("X-Hub-Signature-256"), body) {
+		slog.Warn("Rejected webhook with invalid signature", "event", r.Header.Get("X-GitHub-Event"))
 		http.Error(w, "invalid webhook signature", http.StatusUnauthorized)
 		return
 	}
@@ -135,48 +125,36 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		w.WriteHeader(http.StatusOK)
 	case "issues":
-		job, ok, err := h.parseIssueEvent(body)
-		if err != nil {
-			http.Error(w, "invalid issue payload", http.StatusBadRequest)
-			return
-		}
-		if !ok {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		enqueued, err := h.queue.EnqueueJob(r.Context(), job, h.now())
-		if err != nil {
-			http.Error(w, "failed to enqueue repair job", http.StatusInternalServerError)
-			return
-		}
-		if !enqueued {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
+		h.enqueueEvent(w, r, event, h.parseIssueEvent, body)
 	case "workflow_run":
-		job, ok, err := h.parseWorkflowRunEvent(body)
-		if err != nil {
-			http.Error(w, "invalid workflow_run payload", http.StatusBadRequest)
-			return
-		}
-		if !ok {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		enqueued, err := h.queue.EnqueueJob(r.Context(), job, h.now())
-		if err != nil {
-			http.Error(w, "failed to enqueue repair job", http.StatusInternalServerError)
-			return
-		}
-		if !enqueued {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
+		h.enqueueEvent(w, r, event, h.parseWorkflowRunEvent, body)
 	default:
 		w.WriteHeader(http.StatusOK)
 	}
+}
+
+func (h *WebhookHandler) enqueueEvent(w http.ResponseWriter, r *http.Request, event string, parse func([]byte) (domain.IssueJob, bool, error), body []byte) {
+	job, ok, err := parse(body)
+	if err != nil {
+		slog.Warn("Invalid GitHub webhook payload", "event", event, "error", err)
+		http.Error(w, fmt.Sprintf("invalid %s payload", event), http.StatusBadRequest)
+		return
+	}
+	if !ok {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	enqueued, err := h.queue.EnqueueJob(r.Context(), job, h.now())
+	if err != nil {
+		slog.Error("Failed to enqueue webhook repair job", "event", event, "repo", job.Repo, "error", err)
+		http.Error(w, "failed to enqueue repair job", http.StatusInternalServerError)
+		return
+	}
+	if !enqueued {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 type issueWebhookPayload struct {

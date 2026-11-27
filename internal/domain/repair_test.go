@@ -69,3 +69,60 @@ func TestExtractDeployedRevision(t *testing.T) {
 		})
 	}
 }
+
+func TestIssueJobDedupKeyAndRepairBranch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		job        domain.IssueJob
+		wantDedup  string
+		wantBranch string
+	}{
+		{
+			name: "issue job uses repo and issue number",
+			job: domain.IssueJob{
+				Kind:        domain.JobKindIssue,
+				Repo:        "owner/app",
+				IssueNumber: 12,
+			},
+			wantDedup:  "issue:owner/app#12",
+			wantBranch: "heal-agent/issue-12",
+		},
+		{
+			name: "ci pr job keys on PR number and revision",
+			job: domain.IssueJob{
+				Kind:        domain.JobKindCIPR,
+				Repo:        "owner/app",
+				IssueNumber: 55,
+				HeadBranch:  "fix/auth",
+				Revision:    "abcdef1234567890abcdef1234567890abcdef12",
+			},
+			wantDedup:  "pr:owner/app#55@abcdef1234567890abcdef1234567890abcdef12",
+			wantBranch: "heal-agent/issue-55",
+		},
+		{
+			name: "ci branch job keys on branch and revision and sanitizes slashes",
+			job: domain.IssueJob{
+				Kind:       domain.JobKindCIBranch,
+				Repo:       "owner/app",
+				HeadBranch: "release/v1",
+				Revision:   "1234567890abcdef1234567890abcdef12345678",
+			},
+			wantDedup:  "branch:owner/app#release/v1@1234567890abcdef1234567890abcdef12345678",
+			wantBranch: "heal-agent/release-v1-1234567",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.job.ComputeDedupKey(); got != tc.wantDedup {
+				t.Fatalf("ComputeDedupKey() = %q, want %q", got, tc.wantDedup)
+			}
+			if got := tc.job.RepairBranch(); got != tc.wantBranch {
+				t.Fatalf("RepairBranch() = %q, want %q", got, tc.wantBranch)
+			}
+		})
+	}
+}

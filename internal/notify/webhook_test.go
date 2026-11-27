@@ -99,3 +99,33 @@ func TestTelegramSkipsOutcomeWithoutDraft(t *testing.T) {
 		t.Fatalf("Telegram received %d messages without a draft PR", requests)
 	}
 }
+
+func TestGenericWebhookDistinctIdempotencyKeysForCIBranchJobs(t *testing.T) {
+	t.Parallel()
+	var keys []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+
+	wh, err := notify.NewWebhook(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rev := range []string{"1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"} {
+		err := wh.Notify(t.Context(), domain.IssueJob{
+			Kind:       domain.JobKindCIBranch,
+			Repo:       "owner/service",
+			HeadBranch: "main",
+			Revision:   rev,
+			Outcome:    domain.RepairOutcome{Summary: "Draft PR opened"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(keys) != 2 || keys[0] == "" || keys[0] == keys[1] {
+		t.Fatalf("Idempotency-Key headers = %v, want 2 distinct non-empty keys", keys)
+	}
+}

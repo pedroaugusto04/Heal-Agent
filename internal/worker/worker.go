@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"heal-agent/internal/domain"
-	"heal-agent/internal/github"
 )
 
 type Store interface {
@@ -123,7 +122,7 @@ func (w *Worker) propose(ctx context.Context, job domain.IssueJob) (domain.Repai
 }
 
 func (w *Worker) proposeIssue(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
-	existingPR, err := w.gh.FindPullRequest(ctx, job.Repo, github.RepairBranchName(job.IssueNumber))
+	existingPR, err := w.gh.FindPullRequest(ctx, job.Repo, domain.RepairBranchName(job.IssueNumber))
 	if err != nil {
 		return domain.RepairOutcome{}, err
 	}
@@ -165,7 +164,7 @@ func (w *Worker) proposeIssue(ctx context.Context, job domain.IssueJob) (domain.
 
 func (w *Worker) proposeCIBranch(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
 	w.ensureCILog(ctx, &job)
-	repairBranch := github.JobRepairBranch(job)
+	repairBranch := job.RepairBranch()
 	existingPR, err := w.gh.FindPullRequest(ctx, job.Repo, repairBranch)
 	if err != nil {
 		return domain.RepairOutcome{}, err
@@ -299,7 +298,7 @@ func (w *Worker) repair(ctx context.Context, job domain.IssueJob, baseSHA string
 }
 
 func (w *Worker) recoverJob(ctx context.Context, job domain.IssueJob, now time.Time) error {
-	branch := github.JobRepairBranch(job)
+	branch := job.RepairBranch()
 	prURL, err := w.gh.FindPullRequest(ctx, job.Repo, branch)
 	if err != nil {
 		slog.Warn("Could not check interrupted repair PR", "job_id", job.ID, "error", err)

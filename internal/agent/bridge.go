@@ -142,43 +142,31 @@ func parseProviders(input string) ([]agentProvider, error) {
 func resolveRunnerConfig(p agentProvider, getenv func(string) string) (model, effort string) {
 	switch p {
 	case agentCodex:
-		model = getenv("HEAL_AGENT_CODEX_MODEL")
-		if model == "" {
-			model = getenv("HEAL_AGENT_MODEL")
-		}
-		if model == "" {
-			model = getenv("AUTO_HEAL_AGENT_MODEL")
-		}
+		model = firstNonEmptyEnv(getenv, "HEAL_AGENT_CODEX_MODEL", "HEAL_AGENT_MODEL", "AUTO_HEAL_AGENT_MODEL")
 		if model == "" {
 			model = "gpt-6-luna"
 		}
-		effort = getenv("HEAL_AGENT_CODEX_EFFORT")
-		if effort == "" {
-			effort = getenv("HEAL_AGENT_EFFORT")
-		}
-		if effort == "" {
-			effort = "medium"
-		}
+		effort = firstNonEmptyEnv(getenv, "HEAL_AGENT_CODEX_EFFORT", "HEAL_AGENT_EFFORT")
 	case agentAGY:
-		model = getenv("HEAL_AGENT_AGY_MODEL")
-		if model == "" {
-			model = getenv("HEAL_AGENT_MODEL")
-		}
-		if model == "" {
-			model = getenv("AUTO_HEAL_AGENT_MODEL")
-		}
+		model = firstNonEmptyEnv(getenv, "HEAL_AGENT_AGY_MODEL", "HEAL_AGENT_MODEL", "AUTO_HEAL_AGENT_MODEL")
 		if model == "" {
 			model = "gemini-3.8-flash-medium"
 		}
-		effort = getenv("HEAL_AGENT_AGY_EFFORT")
-		if effort == "" {
-			effort = getenv("HEAL_AGENT_EFFORT")
-		}
-		if effort == "" {
-			effort = "medium"
-		}
+		effort = firstNonEmptyEnv(getenv, "HEAL_AGENT_AGY_EFFORT", "HEAL_AGENT_EFFORT")
+	}
+	if effort == "" {
+		effort = "medium"
 	}
 	return model, effort
+}
+
+func firstNonEmptyEnv(getenv func(string) string, keys ...string) string {
+	for _, key := range keys {
+		if val := strings.TrimSpace(getenv(key)); val != "" {
+			return val
+		}
+	}
+	return ""
 }
 
 func buildRunners(providers string, getenv func(string) string) ([]agentRunner, error) {

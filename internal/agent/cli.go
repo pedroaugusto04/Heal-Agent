@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 const agentOutputLimit = 128 * 1024
@@ -148,14 +149,20 @@ func agentCommandError(ctx context.Context, err error, stderr string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	msg := strings.TrimSpace(stderr)
-	if msg != "" {
-		if len(msg) > 256 {
-			msg = msg[:256] + "..."
-		}
-		return fmt.Errorf("agent command failed: %w (%s)", err, msg)
+	if msg := strings.TrimSpace(stderr); msg != "" {
+		return fmt.Errorf("agent command failed: %w (%s)", err, truncateUTF8(msg, 256))
 	}
 	return fmt.Errorf("agent command failed: %w", err)
+}
+
+func truncateUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit] + "..."
 }
 
 func readAgentOutput(reader io.Reader) (string, error) {
