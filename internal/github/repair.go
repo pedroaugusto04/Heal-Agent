@@ -35,7 +35,7 @@ func (c *Client) DraftRepair(ctx context.Context, job domain.IssueJob, baseBranc
 	if job.IssueNumber == 0 {
 		title = fmt.Sprintf("fix: %s", shortText(job.Title, 72))
 	}
-	commitSHA, err := c.createCommitFromChanges(ctx, job.Repo, baseSHA, title, result.Changes)
+	commitSHA, err := c.createCommitFromChanges(ctx, job.Repo, baseSHA, title+"\n\n"+domain.RepairCommitMarker, result.Changes)
 	if err != nil {
 		return "", err
 	}

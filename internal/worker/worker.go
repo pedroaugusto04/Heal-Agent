@@ -22,7 +22,14 @@ type Store interface {
 	FinishJob(ctx context.Context, id int64, now time.Time) error
 }
 
+const (
+	deliveryCommit  = "commit"
+	deliveryDraftPR = "draft_pr"
+)
+
 type GitHub interface {
+	GetPullRequestSource(ctx context.Context, repo string, number int) (domain.PullRequestSource, error)
+	GetBranchStatus(ctx context.Context, repo, branch string) (sha string, protected bool, err error)
 	GetDefaultBranch(ctx context.Context, repo string) (string, string, error)
 	FindPullRequest(ctx context.Context, repo, branch string) (string, error)
 	CloneArchive(ctx context.Context, repo, commit string) ([]byte, error)
@@ -47,9 +54,9 @@ func NewWorker(store Store, gh GitHub, agent domain.RepositoryAgent, notifier do
 	}
 	prDelivery = strings.ToLower(strings.TrimSpace(prDelivery))
 	if prDelivery == "" {
-		prDelivery = "commit"
+		prDelivery = deliveryCommit
 	}
-	if prDelivery != "commit" && prDelivery != "draft_pr" {
+	if prDelivery != deliveryCommit && prDelivery != deliveryDraftPR {
 		return nil, fmt.Errorf("invalid PR delivery mode %q (must be commit or draft_pr)", prDelivery)
 	}
 	return &Worker{
@@ -114,6 +121,9 @@ func (w *Worker) Process(ctx context.Context, now time.Time) error {
 }
 
 func (w *Worker) propose(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
+	if domain.IsRepairBranch(job.HeadBranch) {
+		return domain.RepairOutcome{Summary: "Automatic repair skipped for a Heal-Agent repair branch."}, nil
+	}
 	switch job.Kind {
 	case domain.JobKindCIBranch:
 		return w.proposeCIBranch(ctx, job)
@@ -200,41 +210,6 @@ func (w *Worker) proposeCIBranch(ctx context.Context, job domain.IssueJob) (doma
 	return domain.RepairOutcome{
 		Summary: formatOutcomeSummary(fmt.Sprintf("Draft PR opened for CI failure on %s. ", job.HeadBranch), result),
 		PRURL:   prURL,
-	}, nil
-}
-
-func (w *Worker) proposeCIPR(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
-	w.ensureCILog(ctx, &job)
-	result, err := w.repair(ctx, job, job.Revision)
-	if err != nil {
-		return domain.RepairOutcome{}, err
-	}
-	if outcome, done := unpublishedRepair(job.Kind, result); done {
-		return outcome, nil
-	}
-	if w.prDelivery == "draft_pr" {
-		prURL, err := w.gh.DraftRepair(ctx, job, job.HeadBranch, job.Revision, result)
-		if err != nil {
-			return domain.RepairOutcome{}, err
-		}
-		return domain.RepairOutcome{
-			Summary: formatOutcomeSummary("Draft PR opened to resolve CI failure. ", result),
-			PRURL:   prURL,
-		}, nil
-	}
-
-	commitMsg := fmt.Sprintf("fix(ci): repair test failure in PR #%d\n\n[heal-agent] Automatic fix for CI failure in workflow run #%d.\n%s\n\nHeal-Agent: auto-repair",
-		job.IssueNumber, job.WorkflowRunID, result.Explanation)
-	commitSHA, err := w.gh.CommitToBranch(ctx, job.Repo, job.HeadBranch, job.Revision, commitMsg, result.Changes)
-	if err != nil {
-		return domain.RepairOutcome{}, err
-	}
-	short := commitSHA
-	if len(short) > 7 {
-		short = short[:7]
-	}
-	return domain.RepairOutcome{
-		Summary: formatOutcomeSummary(fmt.Sprintf("Pushed fix commit %s to branch %s.\n\n", short, job.HeadBranch), result),
 	}, nil
 }
 

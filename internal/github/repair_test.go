@@ -18,6 +18,7 @@ func TestDraftRepairAndGitHubClientLifecycle(t *testing.T) {
 
 	var createdBranchRef string
 	var createdPRBody string
+	var createdCommitMessage string
 	var createdPRDraft bool
 	var postedComment string
 
@@ -40,6 +41,15 @@ func TestDraftRepairAndGitHubClientLifecycle(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "3333333333333333333333333333333333333333"})
 	})
 	mux.HandleFunc("POST /repos/owner/app/git/commits", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Message string `json:"message"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		createdCommitMessage = body.Message
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "4444444444444444444444444444444444444444"})
 	})
@@ -113,6 +123,9 @@ func TestDraftRepairAndGitHubClientLifecycle(t *testing.T) {
 	prURL, err := client.DraftRepair(ctx, job, branch, sha, res)
 	if err != nil {
 		t.Fatalf("DraftRepair() error = %v", err)
+	}
+	if !strings.Contains(createdCommitMessage, domain.RepairCommitMarker) {
+		t.Fatalf("draft commit is missing the repair marker: %q", createdCommitMessage)
 	}
 	if prURL != "https://github.com/owner/app/pull/99" {
 		t.Fatalf("prURL = %q", prURL)

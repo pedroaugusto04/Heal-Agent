@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +156,7 @@ func TestWorkflowRunWebhook(t *testing.T) {
 		"sender": {"login": "dev-user"}
 	}`
 
+	repairBranchPayload := strings.ReplaceAll(prFailurePayload, "fix-auth", domain.RepairBranchPrefix+"issue-42")
 	tests := []struct {
 		name       string
 		body       string
@@ -174,6 +176,11 @@ func TestWorkflowRunWebhook(t *testing.T) {
 			name:       "enqueues any non-PR branch CI failure (develop)",
 			body:       developFailurePayload,
 			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:       "drops a repair branch without a bot marker",
+			body:       repairBranchPayload,
+			wantStatus: http.StatusOK,
 		},
 		{
 			name:       "drops bot commit to prevent infinite loop",

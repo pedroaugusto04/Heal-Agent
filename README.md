@@ -5,7 +5,7 @@
 
 **Heal-Agent** is an autonomous background assistant for GitHub repositories:
 * **GitHub Issues:** When a bug report or task is labeled (e.g., `heal-agent`), the agent investigates the problem in an isolated clone, crafts a minimal defensive fix, and submits a **Draft Pull Request** ready for review.
-* **CI/CD Auto-Healing:** When a GitHub Actions test workflow fails on a Pull Request or direct push to any branch (`main`, `develop`, etc.), Heal-Agent extracts the failure log, reproduces the issue in a sandbox, and delivers a fix — **committing directly to the PR branch** or opening a **Draft PR** for direct branch pushes.
+* **CI/CD Auto-Healing:** When a GitHub Actions test workflow fails on a Pull Request or direct push to any branch (`main`, `develop`, etc.), Heal-Agent extracts the failure log, reproduces the issue in a sandbox, and delivers a validated fix. It can commit to an eligible branch of an existing PR or open a **Draft PR** for review.
 
 It acts as an autonomous first responder: you wake up to working CI and resolved issues with clear explanations of what changed and what tests were run.
 
@@ -25,7 +25,7 @@ It acts as an autonomous first responder: you wake up to working CI and resolved
 1. **GitHub Trigger:** Activates automatically on GitHub Issues labeled `heal-agent` or when CI/CD test workflows fail.
 2. **Investigation & Fix:** Fetches failure logs and repository history so the AI agent (`codex` or `agy`) can diagnose the root cause and craft the minimal fix.
 3. **Automated Verification:** Runs the project's build and test suites before publishing — iterating automatically if checks still fail.
-4. **Delivery & Alerts:** Commits directly to the PR branch (for failing PRs) or opens a Draft Pull Request (for issues and branch pushes), with optional Telegram or webhook notifications.
+4. **Delivery & Alerts:** Commits without force when an open PR comes from a work branch in the same repository and the branch still points to the failing revision. The default branch, protected branches, issues, and direct branch pushes use a Draft Pull Request. Fork PRs and stale revisions are left for manual review. Optional notifications go through Telegram or a webhook.
 
 ---
 
@@ -83,5 +83,5 @@ In your GitHub repository, organization, or GitHub App:
 
 ## How to Use
 
-* **Auto-Heal on CI Failure:** Simply work on your PR or push to your branch. If a test workflow fails, Heal-Agent automatically downloads the failure log, reproduces the issue in the sandbox, runs project tests, and commits the fix to your PR (or opens a Draft PR for direct branch pushes).
+* **Auto-Heal on CI Failure:** Simply work on your PR or push to your branch. If a test workflow fails, Heal-Agent automatically downloads the failure log, reproduces the issue in the sandbox, runs project tests, and publishes the fix according to the branch rules above. Heal-Agent ignores its own repair commits and branches when processing CI failures.
 * **Manual Issue Repair:** Open an issue describing a bug or task and add the label `heal-agent`. Heal-Agent will investigate and submit a Draft Pull Request ready for review.

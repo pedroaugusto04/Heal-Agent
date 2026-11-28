@@ -76,7 +76,7 @@ func (h *WebhookHandler) parseWorkflowRunEvent(body []byte) (domain.IssueJob, bo
 	if !h.workflowAllowed(payload.Workflow.Name, payload.Workflow.Path) {
 		return domain.IssueJob{}, false, nil
 	}
-	if h.isBotCommit(payload) {
+	if h.isBotCommit(payload) || domain.IsRepairBranch(payload.WorkflowRun.HeadBranch) {
 		return domain.IssueJob{}, false, nil
 	}
 	actor := payload.WorkflowRun.Actor.Login
@@ -101,7 +101,8 @@ func (h *WebhookHandler) parseWorkflowRunEvent(body []byte) (domain.IssueJob, bo
 				headBranch = strings.TrimSpace(payload.WorkflowRun.PullRequests[0].Head.Ref)
 			}
 		}
-		if prNumber <= 0 || headBranch == "" {
+		if prNumber <= 0 || headBranch == "" || domain.IsRepairBranch(headBranch) ||
+			domain.IsRepairBranch(payload.WorkflowRun.PullRequests[0].Head.Ref) {
 			return domain.IssueJob{}, false, nil
 		}
 		job := domain.IssueJob{
@@ -176,7 +177,7 @@ func (h *WebhookHandler) workflowAllowed(name, path string) bool {
 
 func (h *WebhookHandler) isBotCommit(p workflowRunPayload) bool {
 	msg := p.WorkflowRun.HeadCommit.Message
-	if strings.Contains(msg, "[heal-agent]") || strings.Contains(msg, "Heal-Agent: auto-repair") {
+	if strings.Contains(msg, domain.RepairCommitMarker) || strings.Contains(msg, "Heal-Agent: auto-repair") {
 		return true
 	}
 	actors := []string{

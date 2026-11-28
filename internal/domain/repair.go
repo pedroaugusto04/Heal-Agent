@@ -129,9 +129,25 @@ func (j IssueJob) ComputeDedupKey() string {
 	}
 }
 
+const (
+	RepairBranchPrefix = "heal-agent/"
+	RepairCommitMarker = "[heal-agent]"
+)
+
+func IsRepairBranch(branch string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/"), RepairBranchPrefix)
+}
+
+type PullRequestSource struct {
+	Open   bool
+	Repo   string
+	Branch string
+	SHA    string
+}
+
 // RepairBranchName returns the deterministic branch name for an issue repair PR.
 func RepairBranchName(issueNumber int) string {
-	return fmt.Sprintf("heal-agent/issue-%d", issueNumber)
+	return fmt.Sprintf("%sissue-%d", RepairBranchPrefix, issueNumber)
 }
 
 // RepairBranch returns the deterministic branch name for a repair job's draft PR.
@@ -148,7 +164,7 @@ func (j IssueJob) RepairBranch() string {
 		if branch == "" {
 			branch = "branch"
 		}
-		return fmt.Sprintf("heal-agent/%s-%s", branch, sha)
+		return fmt.Sprintf("%s%s-%s", RepairBranchPrefix, branch, sha)
 	}
 	return RepairBranchName(j.IssueNumber)
 }
