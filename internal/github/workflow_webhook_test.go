@@ -209,4 +209,26 @@ func TestWorkflowRunWebhook(t *testing.T) {
 	if first.Kind != domain.JobKindCIPR || first.IssueNumber != 55 || first.HeadBranch != "fix-auth" {
 		t.Fatalf("first job = %+v, want PR #55 job", first)
 	}
+
+	t.Run("drops workflow run from unauthorized author", func(t *testing.T) {
+		restrictedHandler, err := github.NewWebhookHandler(store, github.WebhookConfig{
+			Secret:           secret,
+			AllowedRepos:     []string{"myorg/*"},
+			AllowedAuthors:   []string{"authorized-author"},
+			AllowedWorkflows: []string{"*"},
+			Now:              func() time.Time { return fixedNow },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/github", bytes.NewBufferString(prFailurePayload))
+		req.Header.Set("X-GitHub-Event", "workflow_run")
+		req.Header.Set("X-Hub-Signature-256", signPayload(secret, []byte(prFailurePayload)))
+		w := httptest.NewRecorder()
+
+		restrictedHandler.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("ServeHTTP() = %d, want %d", w.Code, http.StatusOK)
+		}
+	})
 }

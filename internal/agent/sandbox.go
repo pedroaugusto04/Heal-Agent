@@ -142,14 +142,14 @@ func (r agentRunner) mountAgentAuth(options []string, hostHome string) []string 
 			codexAuth := filepath.Join(codexHome, "auth.json")
 			if info, err := os.Stat(codexAuth); err == nil && info.Mode().IsRegular() {
 				dest := sandboxHome + "/.codex/auth.json"
-				options = append(options, "--bind", codexAuth, dest, "--setenv", "CODEX_HOME", sandboxHome+"/.codex")
+				options = append(options, "--ro-bind", codexAuth, dest, "--setenv", "CODEX_HOME", sandboxHome+"/.codex")
 			}
 		}
 		return options
 	}
 	agyAuth := filepath.Join(hostHome, ".gemini", "antigravity-cli")
 	if info, err := os.Stat(agyAuth); err == nil && info.IsDir() {
-		options = append(options, "--bind", agyAuth, sandboxHome+"/.gemini/antigravity-cli")
+		options = append(options, "--ro-bind", agyAuth, sandboxHome+"/.gemini/antigravity-cli")
 	}
 	return options
 }

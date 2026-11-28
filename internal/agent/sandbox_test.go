@@ -53,7 +53,7 @@ func TestBuildBwrapOptionsIsolationGuarantees(t *testing.T) {
 		}
 		assertCommonIsolation(t, opts, hostHome, repo, codexBin, []string{"exec", "-"})
 		assertOptionPair(t, opts, "--bind", scratch, scratch)
-		assertOptionPair(t, opts, "--bind", codexAuth, sandboxHome+"/.codex/auth.json")
+		assertOptionPair(t, opts, "--ro-bind", codexAuth, sandboxHome+"/.codex/auth.json")
 		assertOptionPair(t, opts, "--setenv", "CODEX_HOME", sandboxHome+"/.codex")
 		assertOptionPair(t, opts, "--setenv", "OPENAI_API_KEY", "sk-test-key")
 
@@ -70,7 +70,7 @@ func TestBuildBwrapOptionsIsolationGuarantees(t *testing.T) {
 			t.Fatalf("buildBwrapOptions() error = %v", err)
 		}
 		assertCommonIsolation(t, opts, hostHome, repo, agyBin, []string{"--sandbox"})
-		assertOptionPair(t, opts, "--bind", filepath.Join(hostHome, ".gemini", "antigravity-cli"), sandboxHome+"/.gemini/antigravity-cli")
+		assertOptionPair(t, opts, "--ro-bind", filepath.Join(hostHome, ".gemini", "antigravity-cli"), sandboxHome+"/.gemini/antigravity-cli")
 
 		joined := strings.Join(opts, "\x00")
 		if strings.Contains(joined, "auth.json") {

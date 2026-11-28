@@ -114,52 +114,41 @@ rsync -az \
 
 # 5. Install host binary, systemd bridge service, and start Docker container
 log "Installing host bridge binary, systemd unit, and starting Docker container..."
-$SSH_APP "set -euo pipefail
-  sudo install -m 0755 /tmp/heal-agent.bin /usr/local/bin/heal-agent
-  rm -f /tmp/heal-agent.bin
-  chmod +x ~/${REMOTE_DIR}/scripts/heal-agent-bridge-start.sh
-  chmod +x ~/${REMOTE_DIR}/scripts/heal-agent-net-guard.sh
-  sudo install -m 0755 ~/${REMOTE_DIR}/scripts/heal-agent-net-guard.sh /usr/local/bin/heal-agent-net-guard.sh
-  TARGET_USER="${VPS_USER:-ubuntu}"
-  TARGET_HOME="$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6 || true)"
-  if [ -z "$TARGET_HOME" ]; then
-    TARGET_HOME="/home/${TARGET_USER}"
-  fi
-  sed -e "s|^User=.*|User=${TARGET_USER}|" \
-      -e "s|^Group=.*|Group=${TARGET_USER}|" \
-      -e "s|^Environment=HOME=.*|Environment=HOME=${TARGET_HOME}|" \
-      -e "s|^Environment=PATH=.*|Environment=PATH=${TARGET_HOME}/.local/bin:/usr/local/go/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin|" \
-      -e "s|^ExecStart=.*|ExecStart=${TARGET_HOME}/${REMOTE_DIR}/scripts/heal-agent-bridge-start.sh|" \
-      ~/${REMOTE_DIR}/deploy/heal-agent-bridge.service | sudo tee /etc/systemd/system/heal-agent-bridge.service >/dev/null
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now heal-agent-bridge.service
-  sudo systemctl restart heal-agent-bridge.service
+$SSH_APP bash -s <<EOF
+set -euo pipefail
+sudo sh "\$HOME/${REMOTE_DIR}/scripts/install-heal-agent-bridge.sh" "\$HOME/${REMOTE_DIR}" /tmp/heal-agent.bin
+rm -f /tmp/heal-agent.bin
 
-  cd ~/${REMOTE_DIR}
-  if [ ! -f .env ]; then
-    echo '[WARN] ~/heal-agent/.env does not exist yet on App VPS. Creating template from .env.example...'
-    cp .env.example .env
-    chmod 600 .env
-  fi
+sudo systemctl daemon-reload
+sudo systemctl enable --now heal-agent-bridge.service
+sudo systemctl restart heal-agent-bridge.service
 
-  if grep -q '^HEAL_AGENT_WEBHOOK_SECRET=[^[:space:]]' .env && grep -q '^HEAL_AGENT_GITHUB_TOKEN=[^[:space:]]' .env; then
-    sudo docker compose -f compose.yaml -f compose.agent.yaml up -d --build --remove-orphans
-    sudo docker image prune -f
-  else
-    echo '[WARN] HEAL_AGENT_WEBHOOK_SECRET or HEAL_AGENT_GITHUB_TOKEN is empty in ~/heal-agent/.env.'
-    echo '[WARN] Host bridge (heal-agent-bridge.service) is running; fill ~/heal-agent/.env and re-run to start the container.'
-  fi
-"
+cd "\$HOME/${REMOTE_DIR}"
+if [ ! -f .env ]; then
+  echo '[WARN] ~/heal-agent/.env does not exist yet on App VPS. Creating template from .env.example...'
+  cp .env.example .env
+  chmod 600 .env
+fi
+
+if grep -q '^HEAL_AGENT_WEBHOOK_SECRET=[^[:space:]]' .env && grep -q '^HEAL_AGENT_GITHUB_TOKEN=[^[:space:]]' .env; then
+  sudo docker compose -f compose.yaml -f compose.agent.yaml up -d --build --remove-orphans
+  sudo docker image prune -f
+else
+  echo '[WARN] HEAL_AGENT_WEBHOOK_SECRET or HEAL_AGENT_GITHUB_TOKEN is empty in ~/heal-agent/.env.'
+  echo '[WARN] Host bridge (heal-agent-bridge.service) is running; fill ~/heal-agent/.env and re-run to start the container.'
+fi
+EOF
 success "App VPS bridge service and repository synced."
 
 # 6. Configure Nginx on App VPS
 if [ "$SETUP_NGINX" = "true" ]; then
   log "Configuring Nginx on App VPS (${VPS_HOST}:${APP_FRONT_PORT} -> 127.0.0.1:18081)..."
-  $SSH_APP "set -euo pipefail
-    sudo cp ~/${REMOTE_DIR}/deploy/nginx/app-vps-heal-agent-front.conf /etc/nginx/sites-available/heal-agent-front
-    sudo ln -sfn /etc/nginx/sites-available/heal-agent-front /etc/nginx/sites-enabled/heal-agent-front
-    sudo nginx -t && sudo systemctl reload nginx
-  "
+  $SSH_APP bash -s <<EOF
+set -euo pipefail
+sudo cp "\$HOME/${REMOTE_DIR}/deploy/nginx/app-vps-heal-agent-front.conf" /etc/nginx/sites-available/heal-agent-front
+sudo ln -sfn /etc/nginx/sites-available/heal-agent-front /etc/nginx/sites-enabled/heal-agent-front
+sudo nginx -t && sudo systemctl reload nginx
+EOF
   success "App VPS Nginx listening on port ${APP_FRONT_PORT}."
 fi
 

@@ -5,15 +5,19 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=ubuntu
-Group=ubuntu
-Environment=HOME=/home/ubuntu
-Environment=PATH=/home/ubuntu/.local/bin:/usr/local/go/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin
+User=heal-bridge
+Group=heal-bridge
+Environment=HOME=/var/lib/heal-agent
+Environment=HEAL_AGENT_ENV_FILE=/etc/heal-agent/bridge.env
+Environment=PATH=/usr/local/libexec/heal-agent:/usr/local/go/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin
 RuntimeDirectory=heal-agent
 RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+StateDirectory=heal-agent
+StateDirectoryMode=0700
 WorkingDirectory=/tmp
 ExecStartPre=+/usr/local/bin/heal-agent-net-guard.sh
-ExecStart=/home/ubuntu/heal-agent/scripts/heal-agent-bridge-start.sh
+ExecStart=/usr/local/libexec/heal-agent/bridge-start
 Restart=on-failure
 RestartSec=5
 MemoryMax=2G

@@ -1,8 +1,4 @@
 # Heal-Agent
-
-> **Autonomous GitHub Repository Repair Service**  
-> Diagnoses issues, fixes bugs defensively, opens Draft Pull Requests, and automatically heals broken CI/CD tests.
-
 ---
 
 ## What is Heal-Agent?

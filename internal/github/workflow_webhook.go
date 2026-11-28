@@ -79,6 +79,13 @@ func (h *WebhookHandler) parseWorkflowRunEvent(body []byte) (domain.IssueJob, bo
 	if h.isBotCommit(payload) {
 		return domain.IssueJob{}, false, nil
 	}
+	actor := payload.WorkflowRun.Actor.Login
+	if actor == "" {
+		actor = payload.WorkflowRun.TriggeringActor.Login
+	}
+	if !h.authorAllowed(actor, payload.Sender.Login) {
+		return domain.IssueJob{}, false, nil
+	}
 
 	headSHA := strings.ToLower(strings.TrimSpace(payload.WorkflowRun.HeadSHA))
 	if len(headSHA) != 40 {

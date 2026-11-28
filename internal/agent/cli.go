@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 )
 
@@ -65,12 +66,7 @@ func (r agentRunner) codex(ctx context.Context, dir, input, schema string) (_ st
 	if err := cmd.Run(); err != nil {
 		return "", agentCommandError(ctx, err, stderr.String())
 	}
-	file, err := os.Open(outputPath)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	return readAgentOutput(file)
+	return readAgentOutputFile(outputPath)
 }
 
 func (r agentRunner) agy(ctx context.Context, dir, input, schema string) (string, error) {
@@ -163,6 +159,23 @@ func truncateUTF8(s string, limit int) string {
 		limit--
 	}
 	return s[:limit] + "..."
+}
+
+func readAgentOutputFile(name string) (string, error) {
+	// The sandbox controls this path. Refuse symlinks and avoid blocking on FIFOs.
+	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", fmt.Errorf("open agent output: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", fmt.Errorf("inspect agent output: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("agent output must be a regular file")
+	}
+	return readAgentOutput(file)
 }
 
 func readAgentOutput(reader io.Reader) (string, error) {
