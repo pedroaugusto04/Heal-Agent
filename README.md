@@ -25,7 +25,7 @@ It acts as an autonomous first responder: you wake up to working CI and resolved
 1. **GitHub Trigger:** Activates automatically on GitHub Issues labeled `heal-agent` or when CI/CD test workflows fail.
 2. **Investigation & Fix:** Fetches failure logs and repository history so the AI agent (`codex` or `agy`) can diagnose the root cause and craft the minimal fix.
 3. **Automated Verification:** Runs the project's build and test suites before publishing — iterating automatically if checks still fail.
-4. **Delivery & Alerts:** Commits without force when an open PR comes from a work branch in the same repository and the branch still points to the failing revision. The default branch, protected branches, issues, and direct branch pushes use a Draft Pull Request. Fork PRs and stale revisions are left for manual review. Optional notifications go through Telegram or a webhook.
+4. **Delivery & Alerts:** Commits without force when an open PR comes from a work branch in the same repository and the branch still points to the failing revision. The branches `main`, `master`, and `develop` always require a Draft Pull Request, as do the default branch and branches protected on GitHub. Issues and direct branch pushes also use a draft. Fork PRs and stale revisions are left for manual review. Optional notifications go through Telegram or a webhook.
 
 ---
 

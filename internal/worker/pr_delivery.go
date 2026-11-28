@@ -8,6 +8,12 @@ import (
 	"heal-agent/internal/domain"
 )
 
+const (
+	mainBranch    = "main"
+	masterBranch  = "master"
+	developBranch = "develop"
+)
+
 func (w *Worker) proposeCIPR(ctx context.Context, job domain.IssueJob) (domain.RepairOutcome, error) {
 	current, err := w.currentPRSource(ctx, job)
 	if err != nil {
@@ -62,7 +68,7 @@ func (w *Worker) publishCIPR(ctx context.Context, job domain.IssueJob, result do
 	if !strings.EqualFold(sha, job.Revision) {
 		return skippedPRRepair(), nil
 	}
-	if w.prDelivery == deliveryDraftPR || job.HeadBranch == defaultBranch || protected {
+	if w.prDelivery == deliveryDraftPR || requiresDraftPR(job.HeadBranch, defaultBranch, protected) {
 		return w.draftCIPRRepair(ctx, job, result)
 	}
 
@@ -75,6 +81,15 @@ func (w *Worker) publishCIPR(ctx context.Context, job domain.IssueJob, result do
 	return domain.RepairOutcome{
 		Summary: formatOutcomeSummary(fmt.Sprintf("Pushed fix commit %.7s to branch %s. ", commitSHA, job.HeadBranch), result),
 	}, nil
+}
+
+func requiresDraftPR(branch, defaultBranch string, protected bool) bool {
+	switch branch {
+	case mainBranch, masterBranch, developBranch:
+		return true
+	default:
+		return branch == defaultBranch || protected
+	}
 }
 
 func (w *Worker) draftCIPRRepair(ctx context.Context, job domain.IssueJob, result domain.RepairResult) (domain.RepairOutcome, error) {

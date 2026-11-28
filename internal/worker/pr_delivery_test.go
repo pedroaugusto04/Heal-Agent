@@ -26,6 +26,9 @@ func TestWorkerCIPRDelivery(t *testing.T) {
 	}{
 		{name: "same repository feature", head: feature, wantCommit: true},
 		{name: "default branch", head: defaultBranch, wantDraft: true, wantPR: draftURL},
+		{name: "unprotected main outside default", head: "main", wantDraft: true, wantPR: draftURL},
+		{name: "unprotected master outside default", head: "master", wantDraft: true, wantPR: draftURL},
+		{name: "unprotected develop outside default", head: "develop", wantDraft: true, wantPR: draftURL},
 		{name: "other protected branch", head: "release/v1", protected: true, wantDraft: true, wantPR: draftURL},
 		{name: "explicit draft mode", delivery: "draft_pr", head: feature, wantDraft: true, wantPR: draftURL},
 		{name: "fork", head: feature, sourceRepo: "other/service"},
