@@ -37,96 +37,51 @@ It acts as an autonomous first responder: you wake up to working CI and resolved
 
 ### 1. Requirements
 
-- Linux (`amd64` or `arm64`)
-- Docker & Docker Compose
-- Sandbox tools installed on the host:
-  ```bash
-  sudo apt-get install -y bubblewrap nftables rootlesskit slirp4netns uidmap
-  ```
-- CLI for your AI provider (`codex` and/or `agy`) authenticated on the host
-- Go 1.24+ (if compiling from source)
+- Linux (`amd64` or `arm64`) with Docker & Docker Compose
+- Sandbox tools: `sudo apt-get install -y bubblewrap nftables rootlesskit slirp4netns uidmap`
+- Host CLI for your AI provider (`codex` and/or `agy`) authenticated on the host
 
-### 2. Configuration
+### 2. Setup & Configuration
 
-Copy the example environment file:
+Run the automated setup script to create `.env` and validate host tools:
 
 ```bash
-cp .env.example .env
+./scripts/setup.sh
 ```
 
-Edit `.env` with your settings:
+Edit `.env` with your GitHub token and repository allowlist:
 
-```ini
-# ==============================================================================
-# Application Configuration (Heal-Agent runtime)
-# ==============================================================================
-
-# GitHub Webhook HMAC-SHA256 secret (generate with: openssl rand -hex 32)
-HEAL_AGENT_WEBHOOK_SECRET=your_webhook_hmac_secret
-
-# GitHub Personal Access Token or Fine-Grained Token (permissions: Actions Read, Contents R/W, Pull Requests R/W, Issues R/W)
-HEAL_AGENT_GITHUB_TOKEN=ghp_your_github_token
-
-# Comma-separated repository allowlist (supports exact "owner/repo" and wildcard "owner/*")
+```env
+HEAL_AGENT_GITHUB_TOKEN=ghp_your_token
 HEAL_AGENT_REPOS=my-org/*
-
-# GitHub Issue label that triggers autonomous repair (default: heal-agent)
-HEAL_AGENT_TRIGGER_LABEL=heal-agent
-
-# Optional comma-separated GitHub login allowlist for issue authors / labelers (empty allows all)
-HEAL_AGENT_ALLOWED_AUTHORS=
-
-# Host port binding for the webhook server (POST /webhooks/github, GET /healthz)
-HEAL_AGENT_LISTEN_ADDR=127.0.0.1:18081
-
-# Host directory (mode 0700) containing agent.sock served by heal-agent bridge
-HEAL_AGENT_SOCKET_DIR=/run/heal-agent
-
-# Agent CLI providers in fallback order: codex,agy (default: codex,agy)
-HEAL_AGENT_PROVIDERS=codex,agy
-
-# Codex configuration (defaults: model gpt-6-luna, reasoning effort medium)
-# HEAL_AGENT_CODEX_MODEL=gpt-6-luna
-# HEAL_AGENT_CODEX_EFFORT=medium
-
-# AGY configuration (defaults: model gemini-3.8-flash-medium, reasoning effort medium)
-# HEAL_AGENT_AGY_MODEL=gemini-3.8-flash-medium
-# HEAL_AGENT_AGY_EFFORT=medium
-
-# Optional notifications (Telegram Bot API and/or Slack/Discord/generic HTTP webhook)
-HEAL_AGENT_TELEGRAM_BOT_TOKEN=
-HEAL_AGENT_TELEGRAM_CHAT_ID=
-HEAL_AGENT_WEBHOOK_URL=
 ```
 
-### 3. Configure GitHub Webhook / App
+*(See `.env.example` for all optional notification, model, and workflow settings).*
+
+
+### 3. Start Heal-Agent
+
+```bash
+# 1. Start the host repair bridge (runs AI in sandbox)
+heal-agent bridge codex,agy /run/heal-agent/agent.sock &
+
+# 2. Start the webhook server and worker container
+docker compose -f compose.yaml -f compose.agent.yaml up -d
+```
+
+*(For automated remote deployment, set `VPS_HOST` in `.env` and run `./scripts/deploy.sh`)*.
+
+### 4. Configure GitHub Webhook
 
 In your GitHub repository, organization, or GitHub App:
 
-- **Payload URL:** `https://your-domain/heal-agent/webhooks/github` (or your reverse proxy path to port `8089`)
+- **Payload URL:** `https://your-domain/heal-agent/webhooks/github` (or port `8089`)
 - **Content type:** `application/json`
-- **Secret:** The same secret configured in `HEAL_AGENT_WEBHOOK_SECRET`
+- **Secret:** The generated secret in `HEAL_AGENT_WEBHOOK_SECRET`
 - **Events:** Select **Let me select individual events** and check:
   - **Workflow runs** (for automatic CI/CD test failure repair)
   - **Issues** (opened, labeled)
 - **Active:** Ensure the checkbox is checked
-
-### 4. Start the Service
-
-- **Local Machine / Server:**
-  ```bash
-  # 1. Start the host repair bridge (runs AI in sandbox)
-  heal-agent bridge codex,agy /run/heal-agent/agent.sock &
-
-  # 2. Start the webhook server and worker container
-  docker compose -f compose.yaml -f compose.agent.yaml up -d
-  ```
-
-- **Automated Remote Deployment:**
-  Configure `VPS_HOST`, `VPS_SSH_KEY` in `.env` and run:
-  ```bash
-  ./scripts/deploy.sh
-  ```
 
 ---
 
