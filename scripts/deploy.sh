@@ -120,7 +120,17 @@ $SSH_APP "set -euo pipefail
   chmod +x ~/${REMOTE_DIR}/scripts/heal-agent-bridge-start.sh
   chmod +x ~/${REMOTE_DIR}/scripts/heal-agent-net-guard.sh
   sudo install -m 0755 ~/${REMOTE_DIR}/scripts/heal-agent-net-guard.sh /usr/local/bin/heal-agent-net-guard.sh
-  sudo cp ~/${REMOTE_DIR}/deploy/heal-agent-bridge.service /etc/systemd/system/heal-agent-bridge.service
+  TARGET_USER="${VPS_USER:-ubuntu}"
+  TARGET_HOME="$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6 || true)"
+  if [ -z "$TARGET_HOME" ]; then
+    TARGET_HOME="/home/${TARGET_USER}"
+  fi
+  sed -e "s|^User=.*|User=${TARGET_USER}|" \
+      -e "s|^Group=.*|Group=${TARGET_USER}|" \
+      -e "s|^Environment=HOME=.*|Environment=HOME=${TARGET_HOME}|" \
+      -e "s|^Environment=PATH=.*|Environment=PATH=${TARGET_HOME}/.local/bin:/usr/local/go/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin|" \
+      -e "s|^ExecStart=.*|ExecStart=${TARGET_HOME}/${REMOTE_DIR}/scripts/heal-agent-bridge-start.sh|" \
+      ~/${REMOTE_DIR}/deploy/heal-agent-bridge.service | sudo tee /etc/systemd/system/heal-agent-bridge.service >/dev/null
   sudo systemctl daemon-reload
   sudo systemctl enable --now heal-agent-bridge.service
   sudo systemctl restart heal-agent-bridge.service

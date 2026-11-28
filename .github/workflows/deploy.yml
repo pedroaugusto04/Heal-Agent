@@ -144,7 +144,17 @@ EOF
             chmod +x "$APP_DIR_EXPANDED/scripts/heal-agent-net-guard.sh"
             sudo install -m 0755 "$APP_DIR_EXPANDED/scripts/heal-agent-net-guard.sh" /usr/local/bin/heal-agent-net-guard.sh
 
-            sudo cp "$APP_DIR_EXPANDED/deploy/heal-agent-bridge.service" /etc/systemd/system/heal-agent-bridge.service
+            TARGET_USER="${{ secrets.SERVER_USER || 'ubuntu' }}"
+            TARGET_HOME="$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6)"
+            if [ -z "$TARGET_HOME" ]; then
+              TARGET_HOME="/home/${TARGET_USER}"
+            fi
+            sed -e "s|^User=.*|User=${TARGET_USER}|" \
+                -e "s|^Group=.*|Group=${TARGET_USER}|" \
+                -e "s|^Environment=HOME=.*|Environment=HOME=${TARGET_HOME}|" \
+                -e "s|^Environment=PATH=.*|Environment=PATH=${TARGET_HOME}/.local/bin:/usr/local/go/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin|" \
+                -e "s|^ExecStart=.*|ExecStart=${TARGET_HOME}/${{ env.APP_DIR_NAME }}/scripts/heal-agent-bridge-start.sh|" \
+                "$APP_DIR_EXPANDED/deploy/heal-agent-bridge.service" | sudo tee /etc/systemd/system/heal-agent-bridge.service >/dev/null
             sudo systemctl daemon-reload
             sudo systemctl enable --now heal-agent-bridge.service
             sudo systemctl restart heal-agent-bridge.service

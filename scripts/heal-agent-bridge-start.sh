@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 
-ENV_FILE="${HOME}/heal-agent/.env"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ENV_FILE="${HEAL_AGENT_ENV_FILE:-${SCRIPT_DIR}/../.env}"
+if [ ! -f "$ENV_FILE" ] && [ -n "${HOME:-}" ] && [ -f "${HOME}/heal-agent/.env" ]; then
+    ENV_FILE="${HOME}/heal-agent/.env"
+fi
 
 read_setting() {
     if [ ! -f "$ENV_FILE" ]; then
@@ -41,4 +45,9 @@ for var in HEAL_AGENT_CODEX_MODEL HEAL_AGENT_CODEX_EFFORT \
     fi
 done
 
-exec /usr/local/bin/heal-agent bridge "$providers" /run/heal-agent/agent.sock
+socket_dir=$(clean_val "$(read_setting HEAL_AGENT_SOCKET_DIR)")
+if [ -z "$socket_dir" ]; then
+    socket_dir="/run/heal-agent"
+fi
+
+exec /usr/local/bin/heal-agent bridge "$providers" "${socket_dir}/agent.sock"

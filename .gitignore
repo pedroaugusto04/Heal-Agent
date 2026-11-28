@@ -7,3 +7,8 @@
 .deploy/
 /heal-agent
 bin/
+
+# Keys and certificates
+*.key
+*.pem
+id_*

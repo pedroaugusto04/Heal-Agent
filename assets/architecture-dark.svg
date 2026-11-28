@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 328" width="1000" height="328" fill="none">
+  <defs>
+    <pattern id="dot-grid-dark" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#262B33" opacity="0.5" />
+    </pattern>
+
+    <filter id="card-shadow-dark" x="-4%" y="-6%" width="108%" height="120%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="rgba(0, 0, 0, 0.28)" />
+    </filter>
+
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#6E7681" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+
+    <marker id="arrow-heal-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect x="0.5" y="0.5" width="999" height="327" rx="14" fill="#0D1117" stroke="#262B33" stroke-width="1" />
+  <rect x="1" y="1" width="998" height="326" rx="13.5" fill="url(#dot-grid-dark)" />
+
+  <!-- Right Verification & Delivery Group Container -->
+  <rect x="696" y="24" width="272" height="280" rx="12" fill="#11151B" stroke="#262B33" stroke-width="1" />
+
+  <!-- Main Horizontal Connectors (Spine y=78) -->
+  <line x1="204" y1="78" x2="237" y2="78" stroke="#6E7681" stroke-width="1.5" marker-end="url(#arrow-dark)" />
+  <line x1="414" y1="78" x2="447" y2="78" stroke="#6E7681" stroke-width="1.5" marker-end="url(#arrow-dark)" />
+  <line x1="632" y1="78" x2="711" y2="78" stroke="#6E7681" stroke-width="1.5" marker-end="url(#arrow-dark)" />
+
+  <!-- Right Group Vertical Connectors (x=832) -->
+  <line x1="832" y1="114" x2="832" y2="132" stroke="#6E7681" stroke-width="1.5" marker-end="url(#arrow-dark)" />
+  <line x1="832" y1="200" x2="832" y2="220" stroke="#6E7681" stroke-width="1.5" marker-end="url(#arrow-dark)" />
+
+  <!-- Iterate-on-Failure Dashed Loop -->
+  <!-- From Run Tests & Build left edge (714, 98) down to Retry Card right edge (655, 248) -->
+  <path d="M 714 98 L 688 98 Q 678 98 678 108 L 678 238 Q 678 248 668 248 L 659 248"
+        fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-heal-dark)" />
+
+  <!-- From Retry Card top center (541, 216) straight up into AI Repair Agent bottom center (541, 128) -->
+  <path d="M 541 216 L 541 133"
+        fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-heal-dark)" />
+
+  <!-- ==================== CARD 1: GitHub Trigger ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="32" y="28" width="172" height="100" rx="10" fill="#14181F" stroke="#2B313B" stroke-width="1" />
+  </g>
+  <rect x="48" y="42" width="26" height="26" rx="6" fill="#1F242D" />
+  <g transform="translate(53, 47)" stroke="#E4E4E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="9 1.5 2.5 9 8 9 7 14.5 13.5 7 8 7 9 1.5" />
+  </g>
+  <text x="48" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA">GitHub Trigger</text>
+  <text x="48" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#9CA3AF">Issue label or CI failure</text>
+
+  <!-- ==================== CARD 2: Queue & Context ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="240" y="28" width="174" height="100" rx="10" fill="#14181F" stroke="#2B313B" stroke-width="1" />
+  </g>
+  <rect x="256" y="42" width="26" height="26" rx="6" fill="#1F242D" />
+  <g transform="translate(261, 47)" stroke="#E4E4E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="8 2 14 5.2 8 8.4 2 5.2 8 2" />
+    <polyline points="2 8.2 8 11.4 14 8.2" />
+    <polyline points="2 11.2 8 14.4 14 11.2" />
+  </g>
+  <text x="256" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA">Queue &amp; Context</text>
+  <text x="256" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#9CA3AF">Logs &amp; full Git history</text>
+
+  <!-- ==================== CARD 3: AI Repair Agent (Centerpiece) ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="450" y="28" width="182" height="100" rx="10" fill="#161B22" stroke="#E4E4E7" stroke-width="1.4" />
+  </g>
+  <rect x="466" y="42" width="26" height="26" rx="6" fill="#FAFAFA" />
+  <g transform="translate(471, 47)" stroke="#09090B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="2.5 4.5 6.5 8.5 2.5 12.5" />
+    <line x1="8.5" y1="12.5" x2="13.5" y2="12.5" />
+  </g>
+  <text x="466" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA">AI Repair Agent</text>
+  <text x="466" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#9CA3AF">Codex or AGY crafts fix</text>
+
+  <!-- ==================== CARD 4: Run Tests & Build ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="714" y="42" width="236" height="72" rx="9" fill="#14181F" stroke="#2B313B" stroke-width="1" />
+  </g>
+  <rect x="730" y="64" width="28" height="28" rx="7" fill="#1F242D" />
+  <g transform="translate(736, 70)" stroke="#E4E4E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="8" r="6.2" />
+    <polyline points="5.2 8.2 7.2 10.2 11 6.2" />
+  </g>
+  <text x="770" y="75" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA">Run Tests &amp; Build</text>
+  <text x="770" y="93" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#9CA3AF">Verifies fix before delivery</text>
+
+  <!-- ==================== CARD 5: Deliver Fix ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="714" y="134" width="236" height="66" rx="9" fill="#14181F" stroke="#2B313B" stroke-width="1" />
+  </g>
+  <rect x="730" y="153" width="28" height="28" rx="7" fill="#1F242D" />
+  <g transform="translate(736, 159)" stroke="#E4E4E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="4.5" cy="4" r="1.8" />
+    <circle cx="4.5" cy="12" r="1.8" />
+    <circle cx="11.5" cy="12" r="1.8" />
+    <line x1="4.5" y1="5.8" x2="4.5" y2="10.2" />
+    <path d="M11.5 10.2V6.5a2 2 0 0 0-2-2H8" />
+    <polyline points="9.5 3 8 4.5 9.5 6" />
+  </g>
+  <text x="770" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA">Deliver Fix</text>
+  <text x="770" y="182" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#9CA3AF">PR commit or Draft PR</text>
+
+  <!-- ==================== CARD 6: Notifications ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="714" y="222" width="236" height="64" rx="9" fill="#14181F" stroke="#2B313B" stroke-width="1" />
+  </g>
+  <rect x="730" y="240" width="28" height="28" rx="7" fill="#1F242D" />
+  <g transform="translate(736, 246)" stroke="#E4E4E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12.5 10.5H3.5c.8-1 1.2-2.2 1.2-4a3.3 3.3 0 0 1 6.6 0c0 1.8.4 3 1.2 4z" />
+    <path d="M6.8 13a1.4 1.4 0 0 0 2.4 0" />
+  </g>
+  <text x="770" y="251" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#FAFAFA">Notifications</text>
+  <text x="770" y="269" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#9CA3AF">Telegram · Webhooks</text>
+
+  <!-- ==================== RETRY CARD: Iterate on Failure ==================== -->
+  <g filter="url(#card-shadow-dark)">
+    <rect x="427" y="216" width="228" height="64" rx="9" fill="#1C170D" stroke="#B45309" stroke-width="1.2" stroke-dasharray="5 3" />
+  </g>
+  <rect x="443" y="234" width="28" height="28" rx="7" fill="#2B200E" />
+  <g transform="translate(449, 240)" stroke="#F59E0B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13 4.5A5.8 5.8 0 0 0 3.2 6" />
+    <polyline points="2.5 3 3 6.2 6.2 5.7" />
+    <path d="M3 11.5A5.8 5.8 0 0 0 12.8 10" />
+    <polyline points="13.5 13 13 9.8 9.8 10.3" />
+  </g>
+  <text x="483" y="245" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#FCD34D">Iterate on Failure</text>
+  <text x="483" y="263" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2" fill="#D9A441">Retries until checks pass</text>
+</svg>
